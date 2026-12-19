@@ -14,14 +14,18 @@
     state(message, status = '') {
       this.onState?.(message, status);
     }
+    get readyMessage() {
+      return this.name + ' ready';
+    }
     start() {
+      this.name = 'Stockfish';
       const generation = ++this.generation;
       clearTimeout(this.startupTimer);
       this.startupTimer = setTimeout(() => {
         if (generation === this.generation && !this.ready) this.fail('Stockfish failed to load');
       }, 30000);
       try {
-        this.worker = new Worker('stockfish-18-lite-single.js#stockfish-18-lite-single.wasm');
+        this.worker = new Worker('stockfish-19-lite-single.js');
         this.worker.onmessage = (event) => {
           if (generation !== this.generation) return;
           String(event.data)
@@ -66,10 +70,21 @@
       if (this.active || this.queue.length) this.restart('Stockfish stopped');
     }
     handle(line) {
+      if (line.startsWith('id name ')) {
+        this.name = line.slice(8).replace(/ WASM$/, '');
+        return;
+      }
+      // Stockfish 19 terminates after rejecting a UCI command.
+      if (line.startsWith('info string CRITICAL ERROR')) {
+        this.restart(
+          'Stockfish rejected the command. ' + (line.split('Reason: ')[1] || 'Check the position.'),
+        );
+        return;
+      }
       if (line === 'uciok') {
         clearTimeout(this.startupTimer);
         this.ready = true;
-        this.state('Stockfish 18 ready', 'ready');
+        this.state(this.readyMessage, 'ready');
         this.pump();
         return;
       }

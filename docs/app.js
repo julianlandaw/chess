@@ -279,7 +279,7 @@ function stopWork() {
   turnToken++;
   engineBusy = false;
   engine.cancel();
-  if (engine.ready) engineState('Stockfish 18 ready', 'ready');
+  if (engine.ready) engineState(engine.readyMessage, 'ready');
 }
 function finishTurn() {
   review.reset();
@@ -348,7 +348,7 @@ async function maybeComputerMove(animate = false) {
     );
     if (token !== turnToken || fen !== session.game.fen() || tab !== 'play') return;
     engineBusy = false;
-    engineState('Stockfish 18 ready', 'ready');
+    engineState(engine.readyMessage, 'ready');
     const choice = Analysis.computerMove(result, level, personality);
     if (!choice || choice === '(none)') throw Error('No computer move.');
     submit(Rules.move(choice), true);

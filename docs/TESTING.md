@@ -30,4 +30,4 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 | `review.js`, `practice.js`, `puzzles.js` | Interactive review, guided practice and lessons |
 | `library.js`, `storage.js` | Saved games, progress, settings and scheduled exercises |
 | `self-tests.js`, `tests.js` | In-page checks and their results |
-| `chess.js`, `stockfish-18-lite-single.*` | Bundled third-party rules and engine files |
+| `chess.js`, `stockfish-19-lite-single.*` | Bundled third-party rules and engine files |

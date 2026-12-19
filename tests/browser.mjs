@@ -184,6 +184,16 @@ try {
   await until('engine.ready||engine.failed');
   await check('real engine and smoke test', 'engine.ready && document.body.dataset.selftest==="passed"');
   await check(
+    'Stockfish 19 Lite UCI identity',
+    'engine.name==="Stockfish 19 Lite" && $("engine-status").textContent===engine.readyMessage',
+  );
+  // Bypass the UI's FEN validation to exercise Stockfish 19's fatal error response.
+  await check(
+    'engine rejects a bad position without waiting for the search timeout',
+    'engine.analyze("8/8/8/8/8/8/8/8 w - - 0 1").then(()=>false, e=>e.message.startsWith("Stockfish rejected"))',
+  );
+  await until('engine.ready && engine.name==="Stockfish 19 Lite"');
+  await check(
     'one turn indicator',
     '[...document.querySelectorAll(".turn-dot")].filter(e=>e.offsetWidth).length===1',
   );

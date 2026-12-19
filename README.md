@@ -34,4 +34,4 @@ Review searches to depth 8 and rechecks up to three large mistakes at depth 11. 
 
 ## Development
 
-Read [the test guide](docs/TESTING.md) for automated checks and a map of the source files. The bundled [Stockfish.js](https://github.com/nmrugg/stockfish.js) engine includes its [GPLv3 license](docs/STOCKFISH-COPYING.txt). The original embedded chess.js rules library is now in `docs/chess.js`.
+Read [the test guide](docs/TESTING.md) for automated checks and a map of the source files. The site bundles the single-threaded Lite build of [Stockfish.js 19.0.2](https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2) with its [GPLv3 license](docs/STOCKFISH-COPYING.txt). The original embedded chess.js rules library is now in `docs/chess.js`.
