@@ -33,9 +33,18 @@ Open **Games**, check any combination of databases, fill in each selected field 
 | [The Week in Chess](#the-week-in-chess) | A surname or FIDE ID, or leave blank to browse a week | Open your local `twic.qkdb` and search all indexed weeks or one issue. |
 | [Historical tournaments](https://github.com/mainali123/Chess-Dataset/tree/5721c8a71a0f9850d54fe6d5b2d8060abcab1357) | Choose a player or event such as `Fischer` or `World Championship 1972` | The collection covers 47 players and 99 events. Choose an event to find other participants. |
 
-Results list White first. Filter the loaded games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves from the start or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you reload or submit another search.
+Results list White first. Filter the loaded games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you reload or submit another search.
 
 Search sends the selected usernames to their respective sites and downloads historical PGNs from GitHub on demand. Filtering runs locally. A source can be unavailable, rate limited or blocked in some browsers. The other results stay available. If an account search fails, follow **Open player archive** and import a single PGN from the site.
+
+### Search by position, rating or color
+
+1. Play a line on the board or navigate to a position in Review. In **Games → Position, ratings & color**, choose **Use play board** or **Use review board**. You can also paste a FEN with four or six fields. The **Find this position in Games** button in Review copies the position, including any variation you are exploring.
+2. Choose your sources. TWIC can search every indexed issue without a player name. Lichess checks one batch of 20 games at a time, Chess.com checks the chosen month, and Historical checks the selected player or event collection. **Load older games** applies the same filters to the next Lichess batch.
+3. Optionally choose a named player’s color, the game result and minimum or maximum ratings for each side. Limits include the endpoints. A missing rating only excludes a game if that side has a rating limit. Ratings come from the original game and may use different scales across sites.
+4. Choose **Search games**. The preview shows the position you searched for. Choose **Review** to open a game at the first occurrence. **Clear filters** removes the position and rating, color and result limits for the next search.
+
+Search follows the main line. Different move orders can reach the same position. The pieces, side to move, castling rights and available legal en passant captures must match. The move counters are ignored. For example, to find wins by Magnus Carlsen as Black after 1.e4 e5, play those moves, use the play board, enter TWIC ID `1503014`, choose **Black** and **Black wins**, then search.
 
 ## The Week in Chess
 
@@ -44,27 +53,32 @@ Mark Crowther publishes [weekly PGN downloads](https://theweekinchess.com/twic) 
 1. Open **Games → The Week in Chess**, or go straight to [TWIC search on the local site](http://localhost:8000/?tab=games&source=twic). Uncheck other databases if you only want TWIC.
 2. Choose `twic-data/twic.qkdb` from this checkout. The page reads portions of the file on demand. It sends no TWIC searches or games to a server. Select the file again after a reload or update.
 3. Search for a surname such as `Carlsen` or a FIDE ID such as `1503014`. The suggestions show game counts. Select a suggestion to narrow the search to one player record. Type an opponent, event, year or ECO code in the results filter.
-4. To browse a week, leave the player field empty and choose an issue. The newest issue is the default. **Download week PGN** exports the full week for import into ChessBase, even when the screen is filtered.
+4. To browse a week, leave the player and position blank and choose an issue. **Download week PGN** exports the full week for import into ChessBase, even when the screen is filtered. With no player or filters, the newest issue opens by default.
+
+Position searches skip Chess960 and games the indexer cannot replay. Player and week searches still include those records. Position queries and archive-wide rating or result searches load up to 500 matches at a time, newest issue first. Choose **Load more matches** to continue. For older database files, rebuild the browser copy to enable positions, ratings and player colors.
 
 The index groups spelling variants by FIDE ID. When an ID is missing it groups by recorded name, so two people may share a record and one player may have several records. The archive retains each published appearance, including incomplete games and repeated scores. Review and Save validate each selected game using the standard PGN importer. For Chess960 or a score without playable moves, choose **Download original PGN** to open the record elsewhere.
 
 ### Build or update the private files
 
-Run this from the repository root with Python 3.10 or later. No packages or API keys are needed.
+Run this from the repository root with Python 3.10 or later and a C++17 compiler such as GCC or Clang (`c++` by default, configurable with `CXX`). These tools are only needed to build the archive. No Python packages or API keys are needed.
 
 ```sh
 python3 tools/update_twic.py
 ```
 
-The first run downloads the weekly ZIPs from issue 920 through the latest issue. Allow several gigabytes of disk space. Later runs skip existing ZIPs, update changed issues in SQLite and rebuild the portable file when necessary. Re-run after an interrupted download. To stop at a specific issue, add `--last 1675`. Already indexed issues are retained.
+The first run downloads the weekly ZIPs from issue 920 through the latest issue. Issues 920–1675 use about 9 GiB locally, including a 4.0 GB portable database. Allow extra space for a temporary copy during updates. Later runs skip existing ZIPs, update changed issues in SQLite, reuse unchanged position indexes and rebuild the portable file when necessary. Re-run after an interrupted download. To stop at a specific issue, add `--last 1675`. Already indexed issues are retained.
 
 | Local file | Contents |
 | --- | --- |
 | `twic-data/zips/` | Original PGN ZIPs, checked before each new file is installed |
 | `twic-data/twic.sqlite3` | Issue counts, player and game metadata with indexes for both colors, and compressed PGN blocks |
-| `twic-data/twic.qkdb` | Portable browser database containing a player directory, summaries by player and issue, and independently compressed PGN blocks |
+| `twic-data/positions-index/` | Reusable position indexes in groups of 64 issues and the compiled indexer |
+| `twic-data/twic.qkdb` | Portable database containing a player directory, positions, ratings, summaries by player and issue, and compressed PGN blocks |
 
 To rebuild the browser copy from SQLite without downloading anything, run `python3 tools/export_twic.py`. Only the `.qkdb` file is needed to search on another device.
+
+The indexer uses [chess-library v0.9.12](https://github.com/Disservin/chess-library/tree/e6ef6b7a54a38534864f4cdafe8354162cd3e23e). Its MIT license is included in [the bundled header](tools/vendor/chess.hpp).
 
 ## Timing and persistence
 

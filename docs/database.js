@@ -130,7 +130,31 @@ const GameDatabase = (() => {
     const name = title(tags) || 'Unknown players';
     const description = details(tags, speed);
     const search = normalize([name, description, tags.get('Site'), tags.get('Opening')].join(' '));
-    return { id, pgn, name, details: description, search, result: tags.get('Result') };
+    return {
+      id,
+      pgn,
+      name,
+      details: description,
+      search,
+      result: tags.get('Result'),
+      white: tags.get('White'),
+      black: tags.get('Black'),
+      whiteElo: Number(tags.get('WhiteElo')) || 0,
+      blackElo: Number(tags.get('BlackElo')) || 0,
+    };
+  }
+
+  function playerSide(game, player, source) {
+    if (source === 'historical' && !players.includes(player)) return '';
+    const historical = source === 'historical';
+    const target = normalize(historical ? player.split(' ').at(-1) : player);
+    function matches(raw) {
+      const name = normalize(raw || '');
+      return historical
+        ? name.split(',')[0].trim() === target || name.endsWith(' ' + target)
+        : name === target;
+    }
+    return (matches(game.white) ? 'w' : '') + (matches(game.black) ? 'b' : '');
   }
 
   const retryAfter = new Map();
@@ -213,9 +237,11 @@ const GameDatabase = (() => {
   }
   return {
     collections: [...catalog.keys()],
+    isPlayer: (name) => players.includes(name),
     findCollection,
     normalize,
     username,
+    playerSide,
     headers,
     title,
     details,

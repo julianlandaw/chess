@@ -645,7 +645,9 @@ body[data-tab='games'] .board-column {
   display: grid;
   gap: 10px;
 }
-.database-choice {
+.database-choice,
+#gameFilters {
+  min-width: 0;
   padding: 12px;
   border-radius: 9px;
   border: 1px solid var(--line);
@@ -693,6 +695,7 @@ body[data-tab='games'] .board-column {
   display: none;
 }
 .database-choice input[type='text'],
+#gameFilters input,
 #gameFilter {
   min-width: 0;
   width: 100%;
@@ -710,6 +713,7 @@ body[data-tab='games'] .board-column {
   color: var(--muted);
 }
 .database-choice small,
+#gameFilters small,
 .game-result small {
   display: block;
   color: var(--muted);
@@ -719,6 +723,79 @@ body[data-tab='games'] .board-column {
 .database-choice a,
 .database-results a {
   color: var(--accent);
+}
+#gameFilters summary {
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#findReviewPosition {
+  width: 100%;
+  margin-top: 8px;
+}
+#gameFilters:has(:is(input:not(:placeholder-shown), option:checked:not([value='']))) summary {
+  color: var(--accent);
+}
+.search-fields,
+.rating-range,
+.filter-row {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+.search-fields {
+  margin-top: 14px;
+}
+.filter-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.filter-row button {
+  font-size: 13px;
+  padding-inline: 4px;
+}
+.search-fields label:has(select) {
+  display: grid;
+  grid-template-columns: 1fr 55%;
+  align-items: center;
+}
+.rating-range {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.rating-range span {
+  grid-column: 1 / -1;
+}
+#gameFilters input[type='number'] {
+  padding-inline: 6px;
+}
+#filterFeedback {
+  color: #f4a191;
+}
+#filterFeedback:empty {
+  display: none;
+}
+#searchSummary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.position-preview {
+  width: 160px;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  overflow: hidden;
+  border-radius: 4px;
+}
+.position-preview span {
+  aspect-ratio: 1;
+  background: var(--light);
+}
+.position-preview .dark {
+  background: var(--dark);
 }
 #pgnTools {
   margin: 18px 0;
@@ -833,6 +910,8 @@ body[data-tab='games'] .board-column {
     margin-bottom: 0;
   }
   .database-choice input[type='text'],
+  #gameFilters input,
+  #gameFilters select,
   #gameFilter {
     font-size: 16px;
   }

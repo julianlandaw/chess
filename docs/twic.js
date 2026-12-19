@@ -94,7 +94,9 @@ class TwicArchive {
     for (const hit of hits) {
       if (signal.aborted) throw signal.reason;
       for (const row of await this.page(hit.page)) {
-        if (!issue || Math.floor(row[0] / this.index.stride) === issue) games.set(row[0], row);
+        if (issue && Math.floor(row[0] / this.index.stride) !== issue) continue;
+        if (games.has(row[0]) && row[10]) row[10] += games.get(row[0])[10];
+        games.set(row[0], row);
       }
     }
     const label = hits.length === 1 ? hits[0].label : input + ' · ' + hits.length + ' player records';
@@ -104,7 +106,67 @@ class TwicArchive {
     };
   }
 
-  entry([key, white, black, event, date, round, result, eco]) {
+  async *filteredWeeks(filters, signal) {
+    for (const issue of this.issues) {
+      signal.throwIfAborted();
+      const rows = await this.page(this.index.weeks[issue][1]);
+      for (const row of rows.reverse()) {
+        if (this.accepts(row, filters)) yield this.entry(row);
+      }
+    }
+  }
+
+  accepts(row, filters) {
+    return PositionSearch.accepts({ result: row[6], whiteElo: row[8], blackElo: row[9] }, filters);
+  }
+
+  // Each group has a directory of 65,536 buckets followed by 8-byte postings
+  // ordered by game ID. Read just the selected bucket, newest games first.
+  async *positionGames(input, issue, filters, signal) {
+    const { stride, weeks, positions } = this.index;
+    const { bucket, high, low } = PositionSearch.fingerprint(filters.position);
+    let playerGames;
+    if (input) {
+      const { games } = await this.search(input, issue, signal);
+      playerGames = new Map(games.filter((g) => PositionSearch.accepts(g, filters)).map((g) => [g.key, g]));
+      if (!playerGames.size) return;
+    }
+    for (const base of Object.keys(positions)
+      .map(Number)
+      .sort((a, b) => b - a)) {
+      if (issue && (issue < base || issue >= base + 64)) continue;
+      signal.throwIfAborted();
+      const offset = positions[base];
+      const start = offset + 4 * bucket;
+      const limits = new DataView(await this.file.slice(start, start + 8).arrayBuffer());
+      const first = limits.getUint32(0, true),
+        last = limits.getUint32(4, true);
+      if (last < first || last - first > 64 * stride) throw Error('Invalid TWIC position index.');
+      if (first === last) continue;
+      const data = offset + 65537 * 4;
+      const records = new DataView(await this.file.slice(data + first * 8, data + last * 8).arrayBuffer());
+      let current, rows;
+      for (let i = records.byteLength - 8; i >= 0; i -= 8) {
+        if (records.getUint32(i + 4, true) !== high || records.getUint8(i + 3) !== low) continue;
+        const key = base * stride + (records.getUint32(i, true) & 0xffffff);
+        const week = Math.floor(key / stride);
+        if (issue && issue !== week) continue;
+        if (playerGames) {
+          if (playerGames.has(key)) yield playerGames.get(key);
+          continue;
+        }
+        if (week !== current) {
+          signal.throwIfAborted();
+          rows = await this.page(weeks[week][1]);
+          current = week;
+        }
+        const row = rows[key % stride];
+        if (this.accepts(row, filters)) yield this.entry(row);
+      }
+    }
+  }
+
+  entry([key, white, black, event, date, round, result, eco, whiteElo, blackElo, side]) {
     const issue = Math.floor(key / this.index.stride);
     const number = key % this.index.stride;
     const name = white + ' vs ' + black;
@@ -113,6 +175,10 @@ class TwicArchive {
       .join(' · ');
     return {
       id: 'twic-' + issue + '-' + (number + 1),
+      key,
+      whiteElo,
+      blackElo,
+      side,
       name,
       result,
       details,
@@ -176,8 +242,7 @@ function bindTwic() {
     const query = input.value.trim();
     const archive = state.archive;
     options.replaceChildren();
-    issue.options[0].textContent =
-      query || !archive ? 'All issues for a player' : 'Latest issue · ' + archive.issues[0];
+    updateIssueLabel();
     if (!archive || query.length < 2) return;
     timer = setTimeout(async () => {
       try {
@@ -190,5 +255,15 @@ function bindTwic() {
       }
     }, 180);
   };
+  function updateIssueLabel() {
+    const filtered = [...$('gameFilters').querySelectorAll('input,select')].some((el) => el.value.trim());
+    issue.options[0].textContent =
+      filtered || input.value.trim()
+        ? 'All issues'
+        : state.archive
+          ? 'Latest issue · ' + state.archive.issues[0]
+          : 'Latest issue';
+  }
+  $('gameFilters').addEventListener('input', updateIssueLabel);
   return state;
 }

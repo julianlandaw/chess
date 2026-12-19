@@ -11,7 +11,7 @@
   <body>
     <header class="app-header">
       <div class="brand">
-        <span class="brand-mark">♞</span>
+        <span class="brand-mark"></span>
         <div><strong>Quiet Knight</strong><small>Intentional chess practice</small></div>
       </div>
       <nav class="side-tabs" aria-label="Chess tools">
@@ -29,7 +29,7 @@
         <div id="board-group">
           <div class="player-row" id="black-row">
             <div class="player">
-              <div class="avatar">♟</div>
+              <div class="avatar"></div>
               <div>
                 <strong>Black <span id="black-turn" class="turn-dot" hidden></span></strong
                 ><span id="black-captures"></span>
@@ -51,7 +51,7 @@
           </div>
           <div class="player-row" id="white-row">
             <div class="player">
-              <div class="avatar you">♙</div>
+              <div class="avatar you"></div>
               <div>
                 <strong>White <span id="white-turn" class="turn-dot"></span></strong
                 ><span id="white-captures"></span>
@@ -225,6 +225,7 @@
           </div>
           <button id="analyzeGame" class="primary-button">Analyze this game</button>
           <button id="stopReview" class="text-button" hidden>Stop analysis</button>
+          <button id="findReviewPosition" class="text-button">Find this position in Games</button>
           <div id="analysis-progress" role="status"></div>
           <div id="analysis-summary" class="analysis-summary" hidden></div>
           <div id="evalGraph" hidden></div>
@@ -297,8 +298,8 @@
                   <option value="">All issues for a player</option>
                 </select>
                 <small
-                  >Leave the player blank to browse the selected week or the latest issue. Compiled by Mark
-                  Crowther for
+                  >A player or filter searches all issues unless you choose a week. With neither, browse the
+                  latest week. Compiled by Mark Crowther for
                   <a href="https://theweekinchess.com/twic" target="_blank" rel="noreferrer">TWIC</a>.
                   <a
                     href="https://github.com/julianlandaw/chess#the-week-in-chess"
@@ -329,6 +330,87 @@
                 >.
               </small>
             </div>
+            <details id="gameFilters">
+              <summary>Position, ratings &amp; color</summary>
+              <div class="search-fields">
+                <label for="positionFen">Position (FEN)</label>
+                <input
+                  id="positionFen"
+                  type="text"
+                  placeholder="Paste a FEN or use a board"
+                  spellcheck="false"
+                  autocapitalize="none"
+                />
+                <div class="filter-row">
+                  <button class="text-button" type="button" id="usePlayBoard">Use play board</button>
+                  <button class="text-button" type="button" id="useReviewBoard">Use review board</button>
+                </div>
+                <small
+                  >Matches the pieces, turn, castling rights and legal en passant captures, in any move order.
+                  Online searches check the loaded games only.</small
+                >
+                <label
+                  >Player’s color
+                  <select id="playerSide">
+                    <option value="">Either color</option>
+                    <option value="w">White</option>
+                    <option value="b">Black</option>
+                  </select>
+                </label>
+                <label
+                  >Result
+                  <select id="gameOutcome">
+                    <option value="">Any result</option>
+                    <option value="1-0">White wins</option>
+                    <option value="0-1">Black wins</option>
+                    <option value="1/2-1/2">Draw</option>
+                  </select>
+                </label>
+                <div class="rating-range">
+                  <span>White rating</span>
+                  <input
+                    type="number"
+                    id="whiteMin"
+                    min="1"
+                    max="4000"
+                    placeholder="Min"
+                    aria-label="Minimum White rating"
+                    inputmode="numeric"
+                  />
+                  <input
+                    type="number"
+                    id="whiteMax"
+                    min="1"
+                    max="4000"
+                    placeholder="Max"
+                    aria-label="Maximum White rating"
+                    inputmode="numeric"
+                  />
+                  <span>Black rating</span>
+                  <input
+                    type="number"
+                    id="blackMin"
+                    min="1"
+                    max="4000"
+                    placeholder="Min"
+                    aria-label="Minimum Black rating"
+                    inputmode="numeric"
+                  />
+                  <input
+                    type="number"
+                    id="blackMax"
+                    min="1"
+                    max="4000"
+                    placeholder="Max"
+                    aria-label="Maximum Black rating"
+                    inputmode="numeric"
+                  />
+                </div>
+                <small>Rating limits exclude games missing that rating.</small>
+                <button class="text-button" type="button" id="clearFilters">Clear filters</button>
+              </div>
+            </details>
+            <small role="status" id="filterFeedback"></small>
             <button class="primary-button" id="searchGames">Search games</button>
           </form>
           <details id="pgnTools">
@@ -359,6 +441,7 @@
           <button class="mini-button" id="toggleLibrary" hidden>Saved games</button>
         </div>
         <div id="onlineGames" hidden>
+          <div id="searchSummary" hidden></div>
           <input
             type="search"
             id="gameFilter"
@@ -375,10 +458,10 @@
       <h2>Choose a piece</h2>
       <p>Your pawn has reached the final rank.</p>
       <div class="promotion-options">
-        <button data-piece="q" aria-label="Promote to queen">♛</button
-        ><button data-piece="r" aria-label="Promote to rook">♜</button>
-        <button data-piece="b" aria-label="Promote to bishop">♝</button
-        ><button data-piece="n" aria-label="Promote to knight">♞</button>
+        <button data-piece="q" aria-label="Promote to queen"></button
+        ><button data-piece="r" aria-label="Promote to rook"></button>
+        <button data-piece="b" aria-label="Promote to bishop"></button
+        ><button data-piece="n" aria-label="Promote to knight"></button>
       </div>
     </dialog>
     <div id="announcer" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
@@ -402,6 +485,7 @@
     <script src="board.js"></script>
     <script src="practice.js"></script>
     <script src="database.js"></script>
+    <script src="positions.js"></script>
     <script src="twic.js"></script>
     <script src="game-search.js"></script>
     <script src="review.js"></script>

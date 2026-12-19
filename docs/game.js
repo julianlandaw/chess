@@ -68,7 +68,7 @@ const Rules = (() => {
   }
 
   // Only accept a single main line. Discard comments and variations before parsing moves.
-  function parse(text, fallback = start) {
+  function mainline(text) {
     if (typeof text !== 'string' || text.length > 150000) throw Error('Choose one game under 150 KB.');
     const headers = new Map();
     let body = text
@@ -96,20 +96,28 @@ const Rules = (() => {
       .trim()
       .split(/\s+/)
       .filter(Boolean);
-    const game = position(headers.get('FEN') || fallback);
-    const startFen = game.fen();
     const valid = (r) => ['*', draw, '1-0', '0-1'].includes(r);
     const marker = valid(words.at(-1)) ? words.pop() : null;
     const tag = headers.get('Result');
     if ((tag && !valid(tag)) || (marker && tag && marker !== tag)) throw Error('Inconsistent PGN result.');
     if (words.length > 1000) throw Error('This game has too many moves.');
+    return {
+      headers,
+      words: words.map((word) => word.replace(/^0-0-0/, 'O-O-O').replace(/^0-0/, 'O-O')),
+      result: marker || tag || '*',
+    };
+  }
+
+  function parse(text, fallback = start) {
+    const { headers, words, result } = mainline(text);
+    const game = position(headers.get('FEN') || fallback);
+    const startFen = game.fen();
     const moves = [];
     for (const word of words) {
-      const m = word.length < 24 && game.move(word.replace(/^0-0-0/, 'O-O-O').replace(/^0-0/, 'O-O'));
+      const m = word.length < 24 && game.move(word);
       if (!m) throw Error('Illegal move at half-move ' + (moves.length + 1) + '.');
       moves.push(m);
     }
-    const result = marker || tag || '*';
     let end = outcome(game);
     if (end && result !== '*' && end.result !== result)
       throw Error('The PGN result conflicts with the final position.');
@@ -150,6 +158,7 @@ const Rules = (() => {
     position,
     outcome,
     label,
+    mainline,
     parse,
     timeline,
     adapt,

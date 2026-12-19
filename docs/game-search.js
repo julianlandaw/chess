@@ -10,6 +10,8 @@ function gameResult(item, saved) {
   const info = element('div', '');
   const result = item.result === Rules.draw ? '½–½' : item.result;
   info.append(element('strong', '', item.name), element('small', '', item.details));
+  const ratings = [item.whiteElo && 'White ' + item.whiteElo, item.blackElo && 'Black ' + item.blackElo];
+  if (ratings.some(Boolean)) info.append(element('small', '', ratings.filter(Boolean).join(' · ')));
   const error = element('small', 'result-error');
   error.setAttribute('role', 'status');
   async function open(save) {
@@ -22,13 +24,18 @@ function gameResult(item, saved) {
         throw Error('This game uses Chess960. Review supports standard chess.');
       const game = new GameSession({ id: item.id, pgn, mode: 'local', imported: true });
       if (!game.moves.length) throw Error('No playable moves.');
+      // Confirm an indexed hit against the full position before opening or saving.
+      const ply = item.target
+        ? PositionSearch.find(game.startFen, game.moves, item.target)
+        : (item.matchPly ?? 0);
+      if (ply < 0) throw Error('This game does not contain the requested position.');
       if (save) {
         Library.archive(game);
         saved = true;
         saveButton.textContent = 'Saved';
         saveButton.setAttribute('aria-label', 'Saved ' + item.name);
         renderGames();
-      } else switchTab('review', game, 0);
+      } else switchTab('review', game, ply);
     } catch (err) {
       error.textContent = 'Could not read this game. ' + err.message;
       if (item.readPgn && pgn)
@@ -52,11 +59,13 @@ function gameResult(item, saved) {
 
 // Each selected source owns its request, pagination and error state.
 class GameResults {
-  constructor({ source, label, player, archive, issue }) {
+  constructor({ source, label, player, archive, issue, filters }) {
     this.source = source;
     this.player = player;
     this.archive = archive;
     this.issue = issue;
+    this.filters = filters;
+    this.controller = new AbortController();
     this.games = [];
     this.page = 0;
     this.section = element('section', 'database-results');
@@ -71,19 +80,84 @@ class GameResults {
     $('searchResults').append(this.section);
   }
 
+  async addOnline(games) {
+    const { signal } = this.controller;
+    signal.throwIfAborted();
+    const candidates = games.filter((game) => {
+      if (this.filters.side) game.side = GameDatabase.playerSide(game, this.player, this.source);
+      return PositionSearch.accepts(game, this.filters);
+    });
+    if (!this.filters.position || !candidates.length) {
+      this.games.push(...candidates);
+      return;
+    }
+    const worker = new Worker('search-worker.js');
+    let abort;
+    try {
+      await new Promise((resolve, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort);
+        worker.onmessage = ({ data }) => {
+          if (data.done) resolve();
+          else if (data.scanned) {
+            this.status.textContent = 'Checking positions · ' + data.scanned + ' of ' + candidates.length;
+          } else {
+            const match = candidates[data.i];
+            match.matchPly = data.ply;
+            this.games.push(match);
+            if (this.games.length <= 5) this.render();
+          }
+        };
+        worker.onerror = () => reject(Error('Could not scan games. Open the site over HTTP or HTTPS.'));
+        worker.postMessage({ games: candidates.map((g) => g.pgn), target: this.filters.position });
+      });
+    } finally {
+      signal.removeEventListener('abort', abort);
+      worker.terminate();
+    }
+  }
+
+  async loadMatches() {
+    if (!this.iterator) {
+      this.iterator = this.filters.position
+        ? this.archive.positionGames(this.player, this.issue, this.filters, this.controller.signal)
+        : this.archive.filteredWeeks(this.filters, this.controller.signal);
+      this.heading.firstChild.textContent = ['TWIC', this.issue || 'All issues', this.player]
+        .filter(Boolean)
+        .join(' · ');
+    }
+    // A common opening can match millions of games. Keep the cursor at the
+    // next result so the next batch never has to re-read previous issues.
+    for (let i = 0; i < 500; i++) {
+      const next = this.pending || (await this.iterator.next());
+      this.pending = null;
+      if (next.done) return;
+      next.value.target = this.filters.position;
+      this.games.push(next.value);
+    }
+    const next = await this.iterator.next();
+    if (!next.done) this.pending = next;
+  }
+
   async load(olderFrom = 0) {
     const filter = $('gameFilter').value;
-    this.controller = new AbortController();
+    if (this.controller.signal.aborted) this.controller = new AbortController();
     const { signal } = this.controller;
-    const timer = setTimeout(() => this.controller.abort(), 30000);
+    const timer = this.source !== 'twic' && setTimeout(() => this.controller.abort(), 30000);
     this.loading = true;
     this.error = '';
     if (this.month) this.month.disabled = true;
     this.render();
     try {
+      if (
+        this.filters.side &&
+        (!this.player || (this.source === 'historical' && !GameDatabase.isPlayer(this.player)))
+      )
+        throw Error('Choose a player to filter by color, or select Either color.');
       if (this.source === 'lichess') {
         const batch = await GameDatabase.lichess(this.player, this.until, signal);
-        this.games.push(...batch.games);
+        clearTimeout(timer);
+        await this.addOnline(batch.games);
         this.until = batch.until;
       } else if (this.source === 'chesscom') {
         if (!this.month) {
@@ -106,10 +180,22 @@ class GameResults {
           };
           this.heading.append(this.month);
         }
-        this.games = await GameDatabase.chesscom(this.player, this.month.value, signal);
+        const games = await GameDatabase.chesscom(this.player, this.month.value, signal);
+        clearTimeout(timer);
+        await this.addOnline(games);
       } else if (this.source === 'twic') {
+        const { position, side, white, black, result } = this.filters;
+        const rated = white.min || white.max || black.min || black.max;
+        if (!this.archive.index.positions && (position || side || rated))
+          throw Error(
+            'This file lacks position, rating and color data. Rebuild it with python3 tools/update_twic.py and reopen it.',
+          );
+        if (position || (!this.player && !this.issue && (rated || result))) {
+          await this.loadMatches();
+          return;
+        }
         const results = await this.archive.search(this.player, this.issue, signal);
-        this.games = results.games;
+        this.games = results.games.filter((game) => PositionSearch.accepts(game, this.filters));
         this.heading.firstChild.textContent = results.label;
         if (!this.player)
           this.heading.append(
@@ -118,7 +204,7 @@ class GameResults {
               btn.disabled = true;
               try {
                 const scores = [];
-                for (const game of this.games) scores.push(await game.readPgn());
+                for (const game of results.games) scores.push(await game.readPgn());
                 downloadGame(scores.join('\n\n'), 'twic-' + (this.issue || this.archive.issues[0]));
               } catch {
                 this.status.textContent = 'Could not export the week. Reopen the TWIC file.';
@@ -127,7 +213,11 @@ class GameResults {
               }
             }),
           );
-      } else this.games = await GameDatabase.historical(this.player, signal);
+      } else {
+        const games = await GameDatabase.historical(this.player, signal);
+        clearTimeout(timer);
+        await this.addOnline(games);
+      }
     } catch (err) {
       if (signal.aborted) this.error = 'The request timed out. Try again later.';
       else if (this.source === 'twic') this.error = err.message;
@@ -154,14 +244,20 @@ class GameResults {
     this.status.textContent =
       this.error ||
       (this.loading
-        ? 'Loading games…'
+        ? this.filters.position
+          ? 'Searching positions…'
+          : 'Loading games…'
         : !this.games.length
-          ? this.source === 'twic'
-            ? 'No games found in that issue.'
-            : 'No completed standard games found.'
+          ? 'No matching games found in this selection.'
           : !count
             ? 'No loaded games match this filter.'
-            : first + 1 + '–' + last + ' of ' + count + (count === 1 ? ' game' : ' games'));
+            : first +
+              1 +
+              '–' +
+              last +
+              ' of ' +
+              count +
+              (this.pending ? ' loaded games' : count === 1 ? ' game' : ' games'));
     if (this.error && ['lichess', 'chesscom'].includes(this.source)) {
       const link = element('a', '', 'Open player archive');
       link.href =
@@ -208,7 +304,96 @@ class GameResults {
         }),
       );
     if (this.until && !this.loading) this.pages.append(button('Load older games', () => this.load(count)));
+    if (this.pending && !this.loading) this.pages.append(button('Load more matches', () => this.load(count)));
   }
+}
+
+function bindFilters() {
+  const fields = $('gameFilters');
+  const fen = $('positionFen');
+  const feedback = $('filterFeedback');
+  function setBoard(board) {
+    if (!board) {
+      feedback.textContent = 'Open a game in Review first.';
+      return;
+    }
+    fen.value = board.fen();
+    fen.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  fields.oninput = () => (feedback.textContent = '');
+  $('usePlayBoard').onclick = () => setBoard(session.game);
+  $('useReviewBoard').onclick = () => setBoard(review.source && review.game);
+  $('findReviewPosition').onclick = () => {
+    setBoard(review.game);
+    fields.open = true;
+    switchTab('games');
+    fields.scrollIntoView({ block: 'center' });
+  };
+  $('clearFilters').onclick = () => {
+    for (const input of fields.querySelectorAll('input, select')) input.value = '';
+    fen.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  function rating(side) {
+    const min = Number($(side + 'Min').value);
+    const max = Number($(side + 'Max').value);
+    if (max && min > max) throw Error('Minimum rating must not exceed maximum rating for ' + side + '.');
+    return { min, max };
+  }
+  return () => {
+    feedback.textContent = '';
+    try {
+      return {
+        position: fen.value.trim() ? PositionSearch.parse(fen.value) : '',
+        side: $('playerSide').value,
+        result: $('gameOutcome').value,
+        white: rating('white'),
+        black: rating('black'),
+      };
+    } catch (err) {
+      fields.open = true;
+      feedback.textContent = err.message;
+    }
+  };
+}
+
+// Keep the submitted board visible even when the form has since been edited.
+function showFilters({ position, side, result, white, black }) {
+  const summary = $('searchSummary');
+  summary.replaceChildren();
+  const labels = element('div', '');
+  if (position) {
+    const board = new Chess(position + ' 0 1');
+    const preview = element('div', 'position-preview');
+    preview.setAttribute('role', 'img');
+    preview.setAttribute('aria-label', 'Position · ' + position);
+    board
+      .board()
+      .flat()
+      .forEach((piece, i) => {
+        const square = element('span', (i + Math.floor(i / 8)) % 2 ? 'dark' : '');
+        if (piece) square.append(pieceIcon(piece.type, piece.color));
+        preview.append(square);
+      });
+    summary.append(preview);
+    labels.append(element('strong', '', Rules.color(board.turn()) + ' to move'));
+  }
+  if (side) labels.append(element('div', '', 'Player as ' + Rules.color(side)));
+  if (result) labels.append(element('div', '', Rules.label({ result })));
+  for (const [color, { min, max }] of [
+    ['White', white],
+    ['Black', black],
+  ]) {
+    if (min || max)
+      labels.append(
+        element(
+          'div',
+          '',
+          color + ' rating · ' + (min && max ? min + '–' + max : min ? min + '+' : 'up to ' + max),
+        ),
+      );
+  }
+  summary.hidden = !labels.childElementCount;
+  summary.append(labels);
 }
 
 function bindGameSearch() {
@@ -220,6 +405,7 @@ function bindGameSearch() {
   ];
   let groups = [];
   const twic = bindTwic();
+  const readFilters = bindFilters();
   if (new URLSearchParams(location.search).get('source') === 'twic') {
     $('useLichess').checked = false;
     $('useTwic').checked = true;
@@ -238,6 +424,8 @@ function bindGameSearch() {
   updateSources();
   $('gameSearch').onsubmit = (event) => {
     event.preventDefault();
+    const filters = readFilters();
+    if (!filters) return;
     const searches = [];
     for (const [source, label, box] of sources) {
       if (!box.checked) continue;
@@ -276,9 +464,11 @@ function bindGameSearch() {
     $('gameFilter').value = '';
     $('toggleLibrary').hidden = false;
     showLibrary(false);
-    groups = searches.map((search) => new GameResults(search));
+    showFilters(filters);
+    groups = searches.map((search) => new GameResults({ ...search, filters }));
     for (const group of groups) group.load();
-    if (window.innerWidth <= 860) $('gameBrowser').scrollIntoView({ block: 'start' });
+    if (window.innerWidth <= 860 || $('gameBrowser').getBoundingClientRect().top < 0)
+      $('gameBrowser').scrollIntoView({ block: 'start' });
   };
   $('gameFilter').oninput = () => {
     for (const group of groups) {

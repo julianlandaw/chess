@@ -20,6 +20,8 @@ def game(white, black, wk, bk, year, round_no):
 [Black "{black}"]
 [WhiteFideId "{wk}"]
 [BlackFideId "{bk}"]
+[WhiteElo "2280"]
+[BlackElo "2395"]
 [ECO "C20"]
 [Result "1-0"]
 
@@ -45,7 +47,7 @@ def build(output):
         assert db.execute('SELECT count(*) FROM scores').fetchone() == (3,)
         assert db.execute("SELECT count(*) FROM games WHERE white_key='12345' OR black_key='12345'").fetchone() == (66,)
         with output.open('wb') as stream:
-            export(db, stream)
+            export(db, stream, Path(d) / 'index')
         db.close()
 
 

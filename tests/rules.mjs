@@ -3,7 +3,7 @@ import { runInThisContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 globalThis.window = globalThis;
-for (const name of ['chess', 'clock', 'game', 'puzzles', 'analysis', 'storage', 'database']) {
+for (const name of ['chess', 'clock', 'game', 'puzzles', 'analysis', 'storage', 'database', 'positions']) {
   runInThisContext(readFileSync(new URL('../docs/' + name + '.js', import.meta.url), 'utf8'), {
     filename: name + '.js',
   });
@@ -15,6 +15,40 @@ const play = (g, m, t) => g.play(Rules.move(m), false, t);
 const black = '8/5q2/8/8/8/6k1/8/7K b - - 0 29';
 
 const samplePgn = '[Event "Test"]\n[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1.e4 e5 1-0';
+test('position search matches transpositions and the first occurrence regardless of counters', () => {
+  const { parse, find } = PositionSearch;
+  const { game, moves } = Rules.parse('1. d4 Nf6 2. Nf3 d5');
+  const pos = parse(game.fen());
+  assert.equal(find(Rules.start, moves, pos), 4);
+  assert.equal(find(Rules.start, ['Nf3', 'd5', 'd4', 'Nf6'], parse(pos + ' 5 12')), 4);
+  assert.equal(find(Rules.start, ['Nf3', 'Nf6', 'Ng1', 'Ng8'], parse(Rules.start)), 0);
+  assert.equal(find(Rules.start, moves, pos.replace(' w ', ' b ')), -1);
+  assert.equal(find(Rules.start, moves, pos.replace('KQkq', 'KQ')), -1);
+  assert.throws(() => parse('not a position'));
+});
+test('only legal en passant captures distinguish a position', () => {
+  const { parse } = PositionSearch;
+  const legal = '4k3/8/8/3pP3/8/8/8/4K3 w - d6';
+  assert.notEqual(parse(legal), parse(legal.replace('d6', '-')));
+  const pinned = legal.replace('4k3', 'k3r3');
+  assert.equal(parse(pinned), parse(pinned.replace('d6', '-')));
+  const e4 = Rules.parse('1. e4').game.fen();
+  assert.equal(parse(e4), parse(e4.replace('e3', '-')));
+});
+test('rating bounds are inclusive, missing ratings excluded only for the requested side', () => {
+  const game = { whiteElo: 2451, blackElo: 0, side: 'b', result: '1-0' };
+  const { accepts } = PositionSearch;
+  assert.ok(accepts(game, { white: { min: 2451, max: 2451 }, side: 'b', result: '1-0' }));
+  assert.ok(!accepts(game, { white: { max: 2450 } }));
+  assert.ok(!accepts(game, { black: { max: 2600 } }));
+  assert.ok(!accepts(game, { result: Rules.draw }));
+  assert.ok(!accepts(game, { side: 'w' }));
+  assert.equal(
+    GameDatabase.playerSide({ white: 'Carlsen,M', black: 'Fischer, R' }, 'Bobby Fischer', 'historical'),
+    'b',
+  );
+  assert.equal(GameDatabase.playerSide({ white: 'ALICE', black: 'Bob' }, 'alice', 'lichess'), 'w');
+});
 test('historical search resolves only listed players and events and separates PGNs', async (t) => {
   const db = GameDatabase;
   assert.equal(db.findCollection('Fischer'), 'Bobby Fischer');

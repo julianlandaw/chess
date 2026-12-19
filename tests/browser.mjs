@@ -55,6 +55,7 @@ const proc = spawn(
 proc.on('error', (err) => {
   throw err;
 });
+const chromeClosed = new Promise((resolve) => proc.once('close', resolve));
 proc.stderr.on('data', (b) => {
   if (!/bus.cc|dbus|pulse|proxy_resolver|alsa|gl_factory/.test(b.toString()))
     console.error(b.toString().slice(0, 350));
@@ -161,7 +162,7 @@ function mockArchives() {
     white +
     '"]\n[Black "' +
     black +
-    '"]\n[Result "1-0"]\n\n1.e4 e5 1-0';
+    '"]\n[WhiteElo "2050"]\n[BlackElo "2134"]\n[Result "1-0"]\n\n1.e4 e5 1-0';
   window.fetch = async (url, options) => {
     requests.push(url);
     if (url.includes('/pending?')) {
@@ -266,6 +267,31 @@ async function testGameSearch() {
     'keep filter when returning to search results',
     '$("gameFilter").value==="spassky 1972" && document.querySelectorAll("#historicalResults article button")[1].disabled',
   );
+  await js('$("gameFilters").open=true');
+  await click('usePlayBoard');
+  await check('copy the play board', '$("positionFen").value===session.game.fen()');
+  await change('positionFen', 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -');
+  await change('whiteMin', '2050');
+  await change('blackMax', '2134');
+  await change('playerSide', 'w');
+  await click('searchGames');
+  await until(
+    'document.querySelectorAll("#searchResults article").length===11 && !$("searchResults").textContent.includes("Searching positions")',
+  );
+  await js('document.querySelector("#chesscomResults article button").click()');
+  await check(
+    'search all three online batches and review the matched board',
+    'tab==="review" && review.index===1 && review.game.get("e4").type==="p"',
+  );
+  await tab('games');
+  await click('clearFilters');
+  await click('useReviewBoard');
+  await check(
+    'copy the review position independently',
+    '$("positionFen").value===review.game.fen() && $("positionFen").value!==session.game.fen()',
+  );
+  await click('clearFilters');
+  await js('$("gameFilters").open=false');
   await click('useHistorical');
   await change('lichessName', 'pending');
   await click('searchGames');
@@ -338,8 +364,66 @@ async function testTwic() {
     'weekPgn.id==="twic-920" && weekPgn.pgn.split("[Event ").length===66',
   );
   await js('downloadGame=window.originalDownload;void 0');
+  await change('twicIssue', '');
+  await js('$("gameFilters").open=true');
+  await change('blackMin', '2300');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 66 games")');
+  await check(
+    'rating-only search spans weeks without a player',
+    '$("twicResults").textContent.includes("TWIC 1675") && $("twicResults").textContent.includes("TWIC 920")',
+  );
+  await click('clearFilters');
+  await change('positionFen', 'bad input');
+  await click('searchGames');
+  await check(
+    'reject an invalid search position without clearing results',
+    '$("filterFeedback").textContent.includes("FEN") && $("twicResults").textContent.includes("of 66 games")',
+  );
+  await change('positionFen', 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 4 20');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 65 games")');
+  await check(
+    'show the submitted position',
+    '$("searchSummary").querySelectorAll("svg").length===32 && $("searchSummary").textContent.includes("White to move")',
+  );
+  await check(
+    'find a board across all TWIC issues without a player, skipping Chess960',
+    '$("twicResults").textContent.includes("TWIC 1675") && $("twicResults").textContent.includes("TWIC 920")',
+  );
+  await change('twicName', '12345');
+  await change('playerSide', 'b');
+  await change('whiteMin', '2280');
+  await change('blackMax', '2395');
+  await change('gameOutcome', '1-0');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 1 game")');
+  await check(
+    'filter by position, player, color, result and both ratings',
+    '$("twicResults").textContent.includes("Black 2395") && $("twicResults").textContent.includes("Cafe,Alice")',
+  );
+  await js('document.querySelector("#twicResults article button").click()');
+  await until('tab==="review"');
+  await check(
+    'open TWIC at the first matching half-move',
+    'review.source.id==="twic-1675-1" && review.index===2 && review.game.get("e5").type==="p"',
+  );
+  await click('findReviewPosition');
+  await check(
+    'search directly from Review',
+    'tab==="games" && $("gameFilters").open && $("positionFen").value===review.game.fen()',
+  );
+  await change('whiteMin', '2281');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("No matching games")');
+  await change('whiteMax', '2200');
+  await click('searchGames');
+  await check('reject inverted rating bounds', '$("filterFeedback").textContent.includes("Minimum rating")');
   await size(320, 730);
   await check('TWIC fits narrow screens', 'document.documentElement.scrollWidth<=innerWidth');
+  await js('$("gameFilters").scrollIntoView({block:"center"})');
+  await shot('filters');
+  await click('clearFilters');
   await size(1280, 850);
 }
 async function drag(from, to) {
@@ -584,6 +668,18 @@ try {
   await moves('d2', 'd4');
   await size(320, 730);
   await check('narrowest phone fits', 'document.documentElement.scrollWidth<=innerWidth');
+  await check(
+    'phone pawns use different fills and the same scale as the other pieces',
+    `
+    (() => {
+      const icon = sq => board.cells.get(sq).querySelector("svg");
+      return $("board").querySelectorAll(".piece-icon").length === 32 &&
+        getComputedStyle(icon("e2").firstChild).fill==="rgb(255, 250, 240)" &&
+        getComputedStyle(icon("e7").firstChild).fill==="rgb(32, 35, 31)" &&
+        icon("e2").clientWidth === icon("e1").clientWidth &&
+        icon("e2").getBBox().height < icon("e1").getBBox().height;
+    })()`,
+  );
   await shot('small');
   await size(911, 710);
   await check(
@@ -608,13 +704,30 @@ try {
     await shot('mobile-' + name);
   }
   assert.deepEqual(errors, []);
-  console.log('Browser suite passed');
 } finally {
-  proc.kill();
+  // Let Chrome finish writing its profile. The launcher can exit before its
+  // helpers close the debugging pipes, especially on the hosted Linux runner.
+  if (proc.exitCode === null && !proc.signalCode) {
+    proc.stdio[3].write(JSON.stringify({ id: ++seq, method: 'Browser.close' }) + '\0');
+    const fallback = setTimeout(() => proc.kill('SIGKILL'), 5000);
+    await chromeClosed;
+    clearTimeout(fallback);
+  }
   server.close();
   server.closeAllConnections();
-  await new Promise((resolve) =>
-    proc.exitCode === null && !proc.signalCode ? proc.once('exit', resolve) : resolve(),
-  );
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+  // Restart the traversal if a late profile write created a new child.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await fs.promises.rm(dir, { recursive: true, force: true });
+      break;
+    } catch (err) {
+      if (!['EBUSY', 'ENOTEMPTY', 'EPERM'].includes(err.code)) throw err;
+      if (attempt === 8) {
+        console.warn('Temporary Chrome profile is still busy', dir);
+        break;
+      }
+      await delay(150 * (attempt + 1));
+    }
+  }
 }
+console.log('Browser suite passed');

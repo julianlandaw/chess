@@ -1,5 +1,45 @@
-const symbols = { p: '♟', r: '♜', n: '♞', b: '♝', q: '♛', k: '♚' };
 const names = { p: 'pawn', r: 'rook', n: 'knight', b: 'bishop', q: 'queen', k: 'king' };
+
+// A shared viewBox and explicit fills keep mobile emoji fonts out of the board.
+// Each silhouette is followed by its interior lines.
+const piecePaths = {
+  p: [
+    'M12 41Q11 36 16 34Q19 31 20 25Q13 24 15 21Q16 20 19 20A7 7 0 1 1 29 20Q32 20 33 21Q35 24 28 25Q29 31 32 34Q37 36 36 41Z',
+    'M19 24H29M16 35Q24 33 32 35',
+  ],
+  r: [
+    'M8 41V37L12 34L15 18L10 15V7H16V11H21V7H27V11H32V7H38V15L33 18L36 34L40 37V41Z',
+    'M12 15H36M16 19H32M13 33H35M10 37H38',
+  ],
+  n: [
+    'M8 41V37L12 34Q23 31 23 21L14 28L9 27L6 22L14 13L16 8L21 9L24 4L27 10Q39 13 38 34L41 37V41Z',
+    'M26 13Q34 18 33 30M23 21L26 18M11 36H38M11 23L12 22M17 15H18',
+  ],
+  b: [
+    'M8 41L10 37Q18 36 20 29Q14 30 14 26L17 24Q10 18 22 9A3 3 0 1 1 26 9Q38 18 31 24L34 26Q34 30 28 29Q30 36 38 37L40 41Z',
+    'M27 12L21 19M17 24H31M19 28H29M14 37Q24 34 34 37',
+  ],
+  q: [
+    'M10 41L11 36L15 33L8 16A2.6 2.6 0 1 1 10 15L17 22L15 12A2.6 2.6 0 1 1 17 12L22 21L23 9A2.6 2.6 0 1 1 25 9L26 21L31 12A2.6 2.6 0 1 1 33 12L31 22L38 15A2.6 2.6 0 1 1 40 16L33 33L37 36L38 41Z',
+    'M14 27Q24 24 34 27M15 32Q24 29 33 32M13 36Q24 34 35 36',
+  ],
+  k: [
+    'M10 41L11 35L14 32Q2 19 12 15Q17 13 21 18L22 11H18V7H22V3H26V7H30V11H26L27 18Q31 13 36 15Q46 19 34 32L37 35L38 41Z',
+    'M21 18L24 26L27 18M13 29Q24 25 35 29M14 33Q24 30 34 33M13 37Q24 34 35 37',
+  ],
+};
+function pieceIcon(type, color) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('class', 'piece-icon ' + (color === 'w' ? 'white-piece' : 'black-piece'));
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of piecePaths[type]) {
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
 
 class BoardView {
   constructor(el, submit, canPlay) {
@@ -9,6 +49,11 @@ class BoardView {
     this.cursor = 'e2';
     this.legal = [];
     this.dialog = document.getElementById('promotionDialog');
+    document.querySelector('.brand-mark').replaceChildren(pieceIcon('n', 'w'));
+    for (const color of ['w', 'b'])
+      document
+        .querySelector('#' + Rules.color(color).toLowerCase() + '-row .avatar')
+        .replaceChildren(pieceIcon('p', color));
     this.dialog.oncancel = () => this.clear();
     this.dialog.querySelectorAll('[data-piece]').forEach(
       (btn) =>
@@ -112,8 +157,11 @@ class BoardView {
         span = document.createElement('span');
         cell.append(span);
       }
-      span.className = 'piece ' + (p.color === 'w' ? 'white' : 'black') + '-piece';
-      span.textContent = symbols[p.type];
+      span.className = 'piece';
+      if (span.dataset.piece !== p.color + p.type) {
+        span.dataset.piece = p.color + p.type;
+        span.replaceChildren(pieceIcon(p.type, p.color));
+      }
       span.draggable = false;
     }
     if (last && animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -162,6 +210,8 @@ class BoardView {
     if (!target || !this.canPlay()) return;
     if (target.promotion) {
       this.pending = { fen: this.game.fen(), input };
+      for (const btn of this.dialog.querySelectorAll('[data-piece]'))
+        btn.replaceChildren(pieceIcon(btn.dataset.piece, this.game.turn()));
       this.dialog.showModal();
     } else this.submit(input);
   }
@@ -186,7 +236,7 @@ class BoardView {
       const piece = this.cells.get(drag.name).querySelector('.piece');
       drag.ghost = piece.cloneNode(true);
       drag.ghost.classList.add('drag-ghost');
-      drag.ghost.style.fontSize = getComputedStyle(piece).fontSize;
+      drag.ghost.style.width = drag.ghost.style.height = piece.getBoundingClientRect().width + 'px';
       document.body.append(drag.ghost);
     }
     drag.ghost.style.left = e.clientX + 'px';
@@ -209,11 +259,13 @@ function playerSummary(game, history) {
     captured = { w: [], b: [] };
   for (const p of game.board().flat())
     if (p) score[p.color] += { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }[p.type];
-  for (const m of history) if (m.captured) captured[m.color].push(symbols[m.captured]);
+  for (const m of history) if (m.captured) captured[m.color].push(m.captured);
   for (const side of ['w', 'b']) {
     const id = Rules.color(side).toLowerCase();
     const diff = score[side] - score[Rules.other(side)];
     document.getElementById(id + '-material').textContent = diff > 0 ? '+' + diff : '';
-    document.getElementById(id + '-captures').textContent = captured[side].join(' ');
+    const captures = document.getElementById(id + '-captures');
+    captures.replaceChildren(...captured[side].map((type) => pieceIcon(type, Rules.other(side))));
+    captures.setAttribute('aria-label', captured[side].map((type) => names[type]).join(', '));
   }
 }

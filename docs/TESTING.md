@@ -1,6 +1,6 @@
 # Quiet Knight tests
 
-The tests use Node.js 22 or later, Python 3.10 or later and Chrome or Chromium. No npm install is required. Run both commands from the repository root.
+The tests use Node.js 22 or later, Python 3.10 or later, a C++17 compiler (`c++` or `CXX`) and Chrome or Chromium. No npm install is required. Run both commands from the repository root.
 
 ```sh
 node tests/rules.mjs
@@ -15,8 +15,9 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 
 - Rules tests exercise playable setups, complete solution lines, FEN and PGN round trips, game results, clocks with simulated timestamps, scoring, alternate moves, scheduling and difficulty adjustment.
 - Browser tests cover real engine play and analysis, checkmate, an imported Black-to-move position, persistence, timeouts, a delayed engine reply, promotion, keyboard and drag input, practice playback cancellation and responsive widths.
-- Archive tests use simulated responses for repeatable checks without sending live requests. They cover selecting sources, filtering, older games, month selection, stale requests, failures, review and saving.
+- Archive tests use simulated responses for repeatable checks without sending live requests. They cover selecting sources, worker-based position searches, filters, older games, month selection, stale requests, failures, review and saving.
 - The browser runner uses `tests/twic.py` to build a private temporary archive from synthetic PGNs. It checks duplicate imports, name variants, FIDE IDs, issue selection, block boundaries, review, saving and phone layout. No TWIC download is needed in CI.
+- Use a local TWIC file for a full-size check. Search for the position after 1.e4 e5 without a player, load the next 500 matches, then try a named player, color and rating range. Review should start on the matching board. The rules tests also cover transpositions, castling rights and pinned en passant captures.
 - For a live check, open Games and select Lichess, Chess.com and Historical tournaments. Try `DrNykterstein`, `hikaru` and `World Championship 1972`. Check that the tournament opens at round one. Review a game, return to Games and save it. Check the original game in Play. Automated browsers may be blocked by the two account APIs.
 - For a manual review, play `1. f3 e5 2. g4 Qh4#` in Two players. The review should grade the mating move Best. Select the previous move, retry it, explore a different line and return to Play. The original checkmate should still be on the board.
 - Check touch dragging, screen-reader announcements, file downloads, clipboard permissions and page visibility on the browsers and devices you ship to.
@@ -33,7 +34,9 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 | `review.js`, `practice.js`, `puzzles.js` | Interactive review, guided practice and lessons |
 | `library.js`, `storage.js` | Saved games, progress, settings and scheduled exercises |
 | `database.js`, `game-search.js` | Public archive requests, historical catalog, results, filters and pagination |
-| `twic.js` | Local TWIC file selection, player suggestions, issue search and PGN retrieval |
+| `positions.js`, `search-worker.js` | Position matching, rating and color filters, and online PGN replay |
+| `twic.js` | Local TWIC file selection, player suggestions, issue and position search and PGN retrieval |
 | `tools/*twic.py` | Personal TWIC downloads, incremental SQLite indexing and portable export |
+| `tools/build_positions.py`, `tools/positions.cpp` | Replay standard games and index positions for each group of TWIC issues |
 | `self-tests.js`, `tests.js` | In-page checks and their results |
 | `chess.js`, `stockfish-19-lite-single.*` | Bundled third-party rules and engine files |
