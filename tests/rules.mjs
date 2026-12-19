@@ -1,0 +1,218 @@
+import { readFileSync } from 'node:fs';
+import { runInThisContext } from 'node:vm';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+globalThis.window = globalThis;
+for (const name of ['chess', 'clock', 'game', 'puzzles', 'analysis', 'storage']) {
+  runInThisContext(readFileSync(new URL('../docs/' + name + '.js', import.meta.url), 'utf8'), {
+    filename: name + '.js',
+  });
+}
+const memory = new Map();
+globalThis.localStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
+const local = (options) => new GameSession({ mode: 'local', ...options });
+const play = (g, m, t) => g.play(Rules.move(m), false, t);
+const black = '8/5q2/8/8/8/6k1/8/7K b - - 0 29';
+
+test('every lesson starts legally and all scripted moves work', () => {
+  const deck = [...QK_PUZZLES, ...Openings, ...Endgames];
+  assert.equal(new Set(deck.map((p) => p.id)).size, deck.length);
+  for (const p of deck) {
+    const g = Rules.position(p.fen);
+    assert.equal(Rules.outcome(g), null, p.title);
+    for (const u of p.line || []) assert.ok(g.move(Rules.move(u)), p.title + ' ' + u);
+    if (p.objective === 'checkmate') assert.ok(g.in_checkmate());
+    if (p.objective === 'opening') assert.notEqual(g.turn(), p.side);
+  }
+});
+test('rejects invalid chess setups and impossible rights', () => {
+  for (const fen of [
+    '8/8/8/8/8/8/8/8 w - - 0 1',
+    '8/8/8/8/8/8/4k3/4K3 w - - 0 1',
+    '4k3/8/8/8/8/8/8/4K3 w K - 0 1',
+    '4k3/8/8/8/8/8/8/4K3 w - e6 0 1',
+    '4k3/8/8/8/8/8/8/3PK3 w - - 0 1',
+    QK_PUZZLES[4].fen.replace('r2q', 'r1bq'),
+  ])
+    assert.throws(() => Rules.position(fen));
+});
+test('a zero-move FEN survives PGN and local storage', () => {
+  for (const fen of [black, Rules.start]) {
+    const game = local({ startFen: fen });
+    assert.equal(new GameSession(game.serialize()).game.fen(), fen);
+    assert.equal(Rules.parse(game.pgn).game.fen(), fen);
+  }
+});
+test('Black starts on move 29 and delivers mate', async () => {
+  const g = local({ startFen: black });
+  play(g, 'f7f1');
+  assert.equal(g.moves[0].san, 'Qf1#');
+  assert.equal(g.end.result, '0-1');
+  const copy = local({ pgn: g.pgn });
+  assert.equal(copy.startFen, black);
+  assert.equal(copy.game.fen(), g.game.fen());
+  const calls = [];
+  const report = await Analysis.review(
+    copy,
+    {
+      analyze: async (fen) => {
+        calls.push(fen);
+        return { lines: [{ kind: 'mate', value: 1, pv: ['f7f1'] }] };
+      },
+    },
+    () => {},
+  );
+  assert.deepEqual(calls, [black]);
+  assert.equal(report.rows[0].grade, 'Best');
+  assert.equal(report.rows[0].move.color, 'b');
+  assert.equal(Analysis.format(report.scores.at(-1)), '−M');
+});
+test('mate, stalemate, missing data and centipawn scores stay distinct', () => {
+  assert.equal(Analysis.loss({ winner: -1, mate: 1 }, { winner: -1, mate: 0 }, 'b'), 0);
+  assert.equal(Analysis.loss({ cp: 40 }, { winner: -1, mate: 1 }, 'w'), 1000);
+  assert.equal(Analysis.loss({ winner: 1, mate: 1 }, { cp: 100 }, 'w'), 1000);
+  assert.equal(Analysis.loss({ cp: 50 }, { cp: 230 }, 'b'), 180);
+  assert.equal(Analysis.grade(Analysis.loss(null, { cp: 0 }, 'b')), 'Unscored');
+  assert.equal(Analysis.accuracy([{ loss: null }]), null);
+  const draw = local({ startFen: '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1' });
+  assert.equal(draw.end.reason, 'Stalemate');
+  assert.deepEqual(Analysis.evaluation({ end: draw.end }), { cp: 0 });
+});
+test('time expires before a last-second increment and survives a reload', () => {
+  const g = local({ time: '180+2' });
+  play(g, 'e2e4', 0);
+  assert.equal(play(g, 'e7e5', 180001), null);
+  assert.equal(g.end.reason, 'Time');
+  assert.equal(g.moves.length, 1);
+  const restored = new GameSession(g.serialize());
+  assert.equal(restored.clock.remaining.b, 0);
+  assert.deepEqual(restored.end, g.end);
+  assert.equal(play(restored, 'e7e5'), null);
+  restored.undo();
+  restored.redoMove();
+  assert.equal(restored.clock.remaining.b, 0);
+  assert.equal(restored.end.reason, 'Time');
+});
+test('clock pause, increment, undo and redo', () => {
+  const g = local({ time: '180+2' });
+  play(g, 'e2e4', 0);
+  g.tick(1000);
+  g.clock.pause();
+  g.clock.start(15000);
+  play(g, 'e7e5', 19000);
+  assert.deepEqual(g.clock.remaining, { w: 182000, b: 177000 });
+  g.undo();
+  assert.deepEqual(g.clock.remaining, { w: 182000, b: 180000 });
+  g.redoMove();
+  assert.deepEqual(g.clock.remaining, { w: 182000, b: 177000 });
+});
+test('engine owns its turns, including after undo', () => {
+  const g = new GameSession({ color: 'b' });
+  assert.equal(play(g, 'e2e4'), null);
+  assert.ok(g.play(Rules.move('e2e4'), true));
+  g.undo();
+  assert.equal(g.paused, true);
+  assert.equal(g.play(Rules.move('e2e4'), true), null);
+  g.redoMove();
+  assert.equal(g.moves.length, 1);
+  assert.equal(g.paused, false);
+});
+test('mainline PGN with comments, variations, annotations, castling and a result', () => {
+  const g = local({
+    pgn: '[Event "Local"]\r\n[Result "1-0"]\r\n\r\n1. e4 {start} e5 (1...c5 (1...e6)) 2.Nf3 Nc6 $1 3.Bc4 Nf6 4.0-0 1-0',
+  });
+  assert.equal(g.moves.at(-1).san, 'O-O');
+  assert.equal(g.end.result, '1-0');
+  assert.equal(local({ pgn: g.pgn }).moves.length, 7);
+  for (const pgn of ['1. e4 e4', '[Result "1-0"]\n\n1. e4 0-1', '1. f3 e5 2. g4 Qh4# 1-0'])
+    assert.throws(() => local({ pgn }));
+});
+test('practice exercises and reviews deduplicate and schedule the next attempt', () => {
+  const g = local({ pgn: '1. e4 e5' });
+  const report = {
+    rows: [
+      {
+        move: g.moves[0],
+        loss: 400,
+        theme: 'Opening',
+        fen: Rules.start,
+        verified: true,
+        best: 'd2d4',
+        line: 'd4',
+      },
+    ],
+  };
+  Library.record(g, report);
+  Library.record(g, report);
+  assert.equal(Library.list('stats').length, 1);
+  assert.equal(Library.list('drills').length, 1);
+  const id = Library.list('drills')[0].id;
+  Library.practice(id, true);
+  assert.ok(Library.list('drills')[0].due > Date.now());
+  Library.practice(id, false);
+  assert.equal(Library.list('drills')[0].due, 0);
+});
+test('adaptive levels and creative play respect bounds and mate', () => {
+  const won = { mode: 'computer', color: 'w', level: 3, end: { result: '1-0' } };
+  assert.equal(Rules.adapt(3, [won, won, won]), 4);
+  assert.equal(Rules.adapt(3, [won, won]), 3);
+  assert.equal(Rules.adapt(3, Array(3).fill({ ...won, color: 'b' })), 2);
+  const lines = [
+    { score: 120, pv: ['e2e4'] },
+    { score: 60, pv: ['d2d4'] },
+  ];
+  assert.equal(
+    Analysis.computerMove({ lines }, 3, 'creative', () => 0.9),
+    'd2d4',
+  );
+  assert.equal(
+    Analysis.computerMove({ lines }, 5, 'creative', () => 0.9),
+    'e2e4',
+  );
+  lines[0].kind = 'mate';
+  assert.equal(
+    Analysis.computerMove({ lines }, 1, 'creative', () => 0.9),
+    'e2e4',
+  );
+});
+test('restore a legacy game, header-only setup, and time forfeit', () => {
+  const legacy = new GameSession({ pgn: '1. d4 d5', result: 'White won on time', time: '180+2' });
+  assert.equal(legacy.end.reason, 'Time');
+  assert.equal(legacy.end.result, '1-0');
+  const setup = local({ pgn: '[SetUp "1"]\n[FEN "' + black + '"]\n' });
+  assert.equal(setup.game.fen(), black);
+  assert.throws(() => local({ pgn: '[SetUp "1"]\n1. e4' }));
+});
+test('PGN tags and Black move numbers survive export', () => {
+  const g = local({
+    pgn: '[White "Alex"]\n[Black "Morgan"]\n[SetUp "1"]\n[FEN "' + black + '"]\n\n29... Qf1# 0-1',
+  });
+  assert.ok(g.pgn.includes('[Black "Morgan"]'));
+  assert.ok(g.pgn.endsWith('29... Qf1# 0-1'));
+  assert.deepEqual(local({ pgn: g.pgn }).moves, g.moves);
+});
+test('multi-move game with en passant, undo and branch', () => {
+  const g = local({ pgn: '1. e4 a6 2. e5 d5 3. exd6' });
+  assert.equal(g.moves.at(-1).flags, 'e');
+  g.undo();
+  assert.ok(g.game.get('d5'));
+  play(g, 'e5e6');
+  assert.equal(g.redo.length, 0);
+  assert.equal(local({ pgn: g.pgn }).game.fen(), g.game.fen());
+});
+test('draw by repetition survives export and replay', () => {
+  const g = local({ pgn: '1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8' });
+  assert.equal(g.end.reason, 'Threefold repetition');
+  const copy = local({ pgn: g.pgn });
+  assert.equal(Rules.timeline(copy.startFen, copy.moves).at(-1).end.result, Rules.draw);
+});
+test('a playable alternative can earn credit in a retry', async () => {
+  const lines = [
+    { score: 45, pv: ['e2e4'] },
+    { score: 30, pv: ['d2d4'] },
+    { score: -85, pv: ['f2f3'] },
+  ];
+  const engine = { analyze: async () => ({ lines }) };
+  assert.ok(await Analysis.acceptable(Rules.start, Rules.move('d2d4'), engine));
+  assert.equal(await Analysis.acceptable(Rules.start, Rules.move('f2f3'), engine), false);
+});

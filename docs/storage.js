@@ -1,20 +1,110 @@
 (function () {
   'use strict';
 
+  // Preserve the session in memory if storage is blocked or full.
+  const temporary = new Map();
   window.QKStorage = {
     read(key, fallback) {
       try {
-        const value = localStorage.getItem(key);
+        const value = temporary.has(key) ? temporary.get(key) : localStorage.getItem(key);
         return value === null ? fallback : JSON.parse(value);
       } catch {
         return fallback;
       }
     },
     write(key, value) {
-      try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+      const json = JSON.stringify(value);
+      try {
+        localStorage.setItem(key, json);
+        temporary.delete(key);
+      } catch {
+        temporary.set(key, json);
+        window.dispatchEvent(new Event('storage-error'));
+      }
     },
     remove(key) {
-      try { localStorage.removeItem(key); } catch {}
-    }
+      temporary.delete(key);
+      try {
+        localStorage.removeItem(key);
+      } catch {
+        temporary.set(key, null);
+      }
+    },
   };
-}());
+})();
+
+const Library = (() => {
+  const keys = {
+    current: 'current.v2',
+    games: 'games.v2',
+    preferences: 'preferences.v1',
+    solved: 'puzzles.v2',
+    stats: 'stats.v1',
+    drills: 'drills.v1',
+    size: 'boardSize.v2',
+    flip: 'flipped.v1',
+  };
+  const key = (name) => 'quietKnight.' + keys[name];
+  const read = (name, otherwise) => QKStorage.read(key(name), otherwise);
+  const write = (name, value) => QKStorage.write(key(name), value);
+  const list = (name) => {
+    const data = read(name, []);
+    return Array.isArray(data) ? data.filter((item) => item && typeof item === 'object') : [];
+  };
+  function upsert(name, item, limit) {
+    return write(name, [item, ...list(name).filter((s) => s.id !== item.id)].slice(0, limit));
+  }
+  function archive(session) {
+    if (!session.moves.length && !session.end && session.startFen === Rules.start) return;
+    return upsert('games', session.serialize(), 40);
+  }
+  function record(session, report) {
+    const relevant = report.rows.filter(
+      (row) => session.mode === 'local' || row.move.color === session.color,
+    );
+    if (!relevant.length) return;
+    const mistakes = relevant.filter((r) => r.loss >= 80);
+    const counts = {};
+    for (const row of mistakes) counts[row.theme] = (counts[row.theme] || 0) + 1;
+    upsert(
+      'stats',
+      {
+        id: session.id,
+        accuracy: Analysis.accuracy(relevant),
+        counts,
+        plies: relevant.length,
+        date: new Date().toISOString(),
+        mode: session.mode,
+      },
+      100,
+    );
+    const exercises = list('drills');
+    for (const row of mistakes.sort((a, b) => b.loss - a.loss).slice(0, 3)) {
+      if (!row.best || !row.verified) continue;
+      const id = 'retry-' + row.fen.split(' ').slice(0, 4).join(' ');
+      if (exercises.some((item) => item.id === id)) continue;
+      exercises.unshift({
+        id,
+        fen: row.fen,
+        title: row.theme,
+        theme: 'From your games',
+        prompt: Rules.color(row.move.color) + ' to move. Improve on ' + row.move.san + '.',
+        line: [row.best],
+        answer: row.line,
+        objective: 'retry',
+        due: 0,
+        repetitions: 0,
+      });
+    }
+    write('drills', exercises.slice(0, 60));
+  }
+  function practice(id, solved) {
+    const drills = list('drills');
+    const card = drills.find((item) => item.id === id);
+    if (!card) return;
+    card.repetitions = solved ? card.repetitions + 1 : 0;
+    card.due = solved ? Date.now() + 86400000 * Math.min(30, 2 ** (card.repetitions - 1)) : 0;
+    write('drills', drills);
+  }
+  return { read, write, list, archive, record, practice, remove: (name) => QKStorage.remove(key(name)) };
+})();

@@ -1,5 +1,33 @@
-# Quiet Knight testing
+# Quiet Knight tests
 
-Serve this directory over HTTP, then open `tests.html` in a browser. The suite checks puzzle IDs, FEN validity, legal starting states, every complete solution line, checkmate objectives, core move validation, FEN round-tripping, and required UI controls.
+The tests use Node.js 22 or later and Chrome or Chromium. No npm install is required. Run both commands from the repository root.
 
-For a headless smoke test, open `index.html?selftest=1` and assert that the rendered `<body>` has `data-selftest="passed"`.
+```sh
+node tests/rules.mjs
+node tests/browser.mjs
+```
+
+The browser suite launches `google-chrome` by default. Set `CHROME_BIN` to another Chrome or Chromium executable when needed. To save screenshots, set `SHOT_DIR` to an existing directory. The runner uses a temporary browser profile, serves only static assets from `docs/` on a loopback port, and closes its browser and server on completion. It uses the bundled engine. The GitHub Actions workflow runs the same checks on pushes and pull requests.
+
+For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html). The headless smoke URL is [index.html?selftest=1](index.html?selftest=1). The body should have `data-selftest="passed"`.
+
+## What to check
+
+- Rules tests exercise playable setups, complete solution lines, FEN and PGN round trips, game results, clocks with simulated timestamps, scoring, alternate moves, scheduling and difficulty adjustment.
+- Browser tests cover real engine play and analysis, checkmate, an imported Black-to-move position, persistence, timeouts, a delayed engine reply, promotion, keyboard and drag input, practice playback cancellation and responsive widths.
+- For a manual review, play `1. f3 e5 2. g4 Qh4#` in Two players. The review should grade the mating move Best. Select the previous move, retry it, explore a different line and return to Play. The original checkmate should still be on the board.
+- Check touch dragging, screen-reader announcements, file downloads, clipboard permissions and page visibility on the browsers and devices you ship to.
+
+## Source map
+
+| File | Responsibility |
+| --- | --- |
+| `index.html`, `style.css`, `enhancements.css` | Markup, board presentation, controls and responsive layout |
+| `app.js` | Screen transitions, live play, engine ownership and input routing |
+| `game.js`, `clock.js` | Game session, FEN and PGN, outcomes, timekeeping and takebacks |
+| `board.js` | Shared board, keyboard and pointer input, promotion, material |
+| `engine-controller.js`, `analysis.js` | Worker jobs, score interpretation, search and review grading |
+| `review.js`, `practice.js`, `puzzles.js` | Interactive review, guided practice and lessons |
+| `library.js`, `storage.js` | Saved games, progress, settings and scheduled exercises |
+| `self-tests.js`, `tests.js` | In-page checks and their results |
+| `chess.js`, `stockfish-18-lite-single.*` | Bundled third-party rules and engine files |
