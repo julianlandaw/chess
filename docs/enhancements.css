@@ -668,6 +668,23 @@ body[data-tab='games'] .board-column {
   height: 17px;
   accent-color: var(--accent);
 }
+#twicOptions {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+#twicOptions label,
+#twicFile {
+  font-size: 12px;
+}
+#twicFile {
+  width: 100%;
+  min-width: 0;
+  color-scheme: dark;
+}
+#twicOptions select {
+  font-size: 14px;
+}
 .database-choice input:disabled,
 .database-choice input:disabled ~ small,
 .result-error:empty,
@@ -765,6 +782,19 @@ body[data-tab='games'] .board-column {
 .result-pages {
   justify-content: end;
   margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.twic-page {
+  width: 68px;
+  height: 33px;
+  font: inherit;
+  color-scheme: dark;
+  color: var(--ink);
+  padding-left: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #171c16;
 }
 #saved-games .saved-game {
   overflow-wrap: anywhere;

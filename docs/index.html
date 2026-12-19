@@ -248,7 +248,7 @@
         </section>
         <section class="tab-panel games-wrap" id="games-panel" hidden>
           <h2>Find games</h2>
-          <p>Choose one or more databases. Use the player’s username on each site.</p>
+          <p>Choose one or more databases. Use usernames for online accounts and surnames for tournaments.</p>
           <form id="gameSearch" autocomplete="off">
             <div class="database-choice">
               <label><input type="checkbox" id="useLichess" checked /> Lichess</label>
@@ -274,6 +274,40 @@
                 required
                 disabled
               />
+            </div>
+            <div class="database-choice">
+              <label><input type="checkbox" id="useTwic" /> The Week in Chess</label>
+              <div id="twicOptions" hidden>
+                <label for="twicFile">Open a private TWIC database</label>
+                <input type="file" id="twicFile" accept=".qkdb" disabled />
+                <small id="twicStatus" role="status"
+                  >Choose twic-data/twic.qkdb. The file stays on your device.</small
+                >
+                <input
+                  type="text"
+                  id="twicName"
+                  aria-label="TWIC player or FIDE ID"
+                  placeholder="Surname or FIDE ID"
+                  list="twicPlayers"
+                  spellcheck="false"
+                  disabled
+                />
+                <datalist id="twicPlayers"></datalist>
+                <select id="twicIssue" aria-label="TWIC issue" disabled>
+                  <option value="">All issues for a player</option>
+                </select>
+                <small
+                  >Leave the player blank to browse the selected week or the latest issue. Compiled by Mark
+                  Crowther for
+                  <a href="https://theweekinchess.com/twic" target="_blank" rel="noreferrer">TWIC</a>.
+                  <a
+                    href="https://github.com/julianlandaw/chess#the-week-in-chess"
+                    target="_blank"
+                    rel="noreferrer"
+                    >Setup</a
+                  >
+                </small>
+              </div>
             </div>
             <div class="database-choice">
               <label><input type="checkbox" id="useHistorical" /> Historical tournaments</label>
@@ -368,6 +402,7 @@
     <script src="board.js"></script>
     <script src="practice.js"></script>
     <script src="database.js"></script>
+    <script src="twic.js"></script>
     <script src="game-search.js"></script>
     <script src="review.js"></script>
     <script src="library.js"></script>

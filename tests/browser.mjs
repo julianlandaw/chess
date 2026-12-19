@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
@@ -281,6 +281,67 @@ async function testGameSearch() {
   await size(1280, 850);
   await js('window.fetch=window.realFetch;void 0');
 }
+async function testTwic() {
+  const file = path.join(dir, 'fixture.qkdb');
+  execFileSync('python3', ['tests/twic.py', file]);
+  for (const id of ['useLichess', 'useChesscom', 'useTwic']) await click(id);
+  const { root } = await send('DOM.getDocument');
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#twicFile' });
+  await send('DOM.setFileInputFiles', { nodeId, files: [file] });
+  await until('$("twicIssue").options.length===3');
+  await check('open a private TWIC index', '$("twicStatus").textContent.includes("66 games")');
+  await click('searchGames');
+  await until('$("twicResults").querySelector("article")');
+  await check('default to the latest week', '$("twicResults").textContent.includes("TWIC 1675")');
+  await js('$("twicName").value="cafe";$("twicName").dispatchEvent(new Event("input"))');
+  await until('$("twicPlayers").options.length===1');
+  await check('suggest players by surname and ID', '$("twicPlayers").options[0].value.includes("12345")');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 66 games")');
+  await check(
+    'search White and Black with spelling changes',
+    '$("twicResults").textContent.includes("Cafe,Alice") && $("twicResults").textContent.includes("Café,A")',
+  );
+  await shot('twic');
+  await change('twicIssue', '920');
+  await change('twicName', '12345');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 65 games")');
+  await js('document.querySelector("#twicResults article button").click()');
+  await until('tab==="review"');
+  await check(
+    'seek a PGN beyond the first compressed block',
+    'review.source.id==="twic-920-65" && new Map(review.source.tags).get("Round")==="65" && review.source.moves.length===3 && session.moves[0].promotion==="q"',
+  );
+  await tab('games');
+  await js('document.querySelectorAll("#twicResults article button")[1].click()');
+  await until('Library.list("games").some(g=>g.id==="twic-920-65")');
+  await change('twicName', '');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 65 games")');
+  await js('document.querySelector("#twicResults article button").click()');
+  await until('document.querySelector("#twicResults .result-error button")');
+  await check(
+    'offer original PGN for unsupported variants',
+    'tab==="games" && $("twicResults").textContent.includes("Chess960")',
+  );
+  await js(
+    'const pageJump=$("twicResults").querySelector(".twic-page");pageJump.value="13";pageJump.dispatchEvent(new Event("change"))',
+  );
+  await check('jump to the last page of an issue', '$("twicResults").textContent.includes("61–65 of 65")');
+  await js(
+    'window.originalDownload=downloadGame;downloadGame=(pgn,id)=>{window.weekPgn={pgn,id}};document.querySelector("#twicResults .library-heading button").click()',
+  );
+  await until('window.weekPgn');
+  await check(
+    'export the entire weekly PGN',
+    'weekPgn.id==="twic-920" && weekPgn.pgn.split("[Event ").length===66',
+  );
+  await js('downloadGame=window.originalDownload;void 0');
+  await size(320, 730);
+  await check('TWIC fits narrow screens', 'document.documentElement.scrollWidth<=innerWidth');
+  await size(1280, 850);
+}
 async function drag(from, to) {
   const points = await js(
     '[' +
@@ -418,6 +479,7 @@ try {
   await click('importPgn');
   await check('invalid PGN rejected', 'tab==="games" && !!$("importFeedback").textContent');
   await testGameSearch();
+  await testTwic();
   await tab('puzzles');
   await js('practice.choose("tactics");practice.load(4)');
   await click('showPuzzle');
