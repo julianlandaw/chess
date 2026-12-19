@@ -3,7 +3,7 @@ import { runInThisContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 globalThis.window = globalThis;
-for (const name of ['chess', 'clock', 'game', 'puzzles', 'analysis', 'storage']) {
+for (const name of ['chess', 'clock', 'game', 'puzzles', 'analysis', 'storage', 'database']) {
   runInThisContext(readFileSync(new URL('../docs/' + name + '.js', import.meta.url), 'utf8'), {
     filename: name + '.js',
   });
@@ -13,6 +13,84 @@ globalThis.localStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, 
 const local = (options) => new GameSession({ mode: 'local', ...options });
 const play = (g, m, t) => g.play(Rules.move(m), false, t);
 const black = '8/5q2/8/8/8/6k1/8/7K b - - 0 29';
+
+const samplePgn = '[Event "Test"]\n[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1.e4 e5 1-0';
+test('historical search resolves only listed players and events and separates PGNs', async (t) => {
+  const db = GameDatabase;
+  assert.equal(db.findCollection('Fischer'), 'Bobby Fischer');
+  assert.equal(db.findCollection('judit polgar'), 'Judit Polgár');
+  assert.equal(db.findCollection('1972'), 'World Championship 1972');
+  assert.equal(db.findCollection('1990'), undefined);
+  assert.equal(db.findCollection('Alexander'), undefined);
+  const fetcher = t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.ok(url.endsWith('/Extracted_Chess_Players/PolgarJ.pgn'));
+    return new Response(
+      [samplePgn, samplePgn.replace('Alice', 'Carol')].join('\n\n').replaceAll('\n', '\r\n'),
+    );
+  });
+  await assert.rejects(db.historical('../foo'));
+  await assert.rejects(db.lichess('x/path'));
+  await assert.rejects(db.months('x?query'));
+  assert.equal(fetcher.mock.callCount(), 0);
+  const games = await db.historical('Judit Polgár');
+  assert.deepEqual(
+    games.map((g) => g.name),
+    ['Carol vs Bob', 'Alice vs Bob'],
+  );
+  assert.notEqual(games[0].id, games[1].id);
+  assert.equal(local(games[0]).moves.length, 2);
+});
+
+test('Lichess reads NDJSON and pages from the last timestamp, including skipped variants', async (t) => {
+  const rows = Array.from({ length: 20 }, (_, i) => ({
+    id: 'game' + i,
+    variant: i === 19 ? 'atomic' : 'standard',
+    createdAt: 2000000000000 - i,
+    pgn: i === 0 ? samplePgn.replaceAll('1-0', '*') : samplePgn,
+  }));
+  const fetcher = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers.Accept, 'application/x-ndjson');
+    assert.equal(options.credentials, 'omit');
+    if (url.includes('until=')) return new Response('');
+    return new Response(rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  });
+  const { games, until } = await GameDatabase.lichess('@Alice');
+  assert.equal(games.length, 18);
+  assert.equal(until, 1999999999980);
+  assert.deepEqual(await GameDatabase.lichess('Alice', until), { games: [], until: null });
+  assert.ok(fetcher.mock.calls[1].arguments[0].includes('until=' + until));
+});
+
+test('Chess.com requests an archive month from the API and skips non-chess games', async (t) => {
+  const base = 'https://api.chess.com/pub/player/alice/games/';
+  const game = { rules: 'chess', url: 'https://www.chess.com/game/daily/123', pgn: samplePgn };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url === base + 'archives')
+      return Response.json({
+        archives: [base + '2024/02', 'https://other.invalid/2024/03', base + '2024/99'],
+      });
+    assert.equal(url, base + '2024/03');
+    return Response.json({ games: [game, { ...game, rules: 'chess960' }] });
+  });
+  const months = await GameDatabase.months('Alice');
+  assert.deepEqual(months, ['2024/03', '2024/02']);
+  await assert.rejects(GameDatabase.chesscom('Alice', '../path'));
+  const games = await GameDatabase.chesscom('Alice', months[0]);
+  assert.deepEqual(
+    games.map((g) => g.id),
+    ['chesscom-daily-123'],
+  );
+});
+
+test('a rate-limited database pauses further requests without blocking other sources', async (t) => {
+  const fetcher = t.mock.method(globalThis, 'fetch', async (url) =>
+    url.includes('lichess.org') ? new Response('', { status: 429 }) : Response.json({ archives: [] }),
+  );
+  await assert.rejects(GameDatabase.lichess('Alice'), /Wait a minute/);
+  await assert.rejects(GameDatabase.lichess('Bob'), /Wait a minute/);
+  assert.deepEqual(await GameDatabase.months('Bob'), []);
+  assert.equal(fetcher.mock.callCount(), 2);
+});
 
 test('every lesson starts legally and all scripted moves work', () => {
   const deck = [...QK_PUZZLES, ...Openings, ...Endgames];

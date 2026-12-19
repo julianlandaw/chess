@@ -15,6 +15,8 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 
 - Rules tests exercise playable setups, complete solution lines, FEN and PGN round trips, game results, clocks with simulated timestamps, scoring, alternate moves, scheduling and difficulty adjustment.
 - Browser tests cover real engine play and analysis, checkmate, an imported Black-to-move position, persistence, timeouts, a delayed engine reply, promotion, keyboard and drag input, practice playback cancellation and responsive widths.
+- Archive tests use simulated responses for repeatable checks without sending live requests. They cover selecting sources, filtering, older games, month selection, stale requests, failures, review and saving.
+- For a live check, open Games and select all three databases. Try `DrNykterstein`, `hikaru` and `World Championship 1972`. Check that the tournament opens at round one. Review a game, return to Games and save it. Check the original game in Play. Automated browsers may be blocked by the two account APIs.
 - For a manual review, play `1. f3 e5 2. g4 Qh4#` in Two players. The review should grade the mating move Best. Select the previous move, retry it, explore a different line and return to Play. The original checkmate should still be on the board.
 - Check touch dragging, screen-reader announcements, file downloads, clipboard permissions and page visibility on the browsers and devices you ship to.
 
@@ -29,5 +31,6 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 | `engine-controller.js`, `analysis.js` | Worker jobs, score interpretation, search and review grading |
 | `review.js`, `practice.js`, `puzzles.js` | Interactive review, guided practice and lessons |
 | `library.js`, `storage.js` | Saved games, progress, settings and scheduled exercises |
+| `database.js`, `game-search.js` | Public archive requests, historical catalog, results, filters and pagination |
 | `self-tests.js`, `tests.js` | In-page checks and their results |
 | `chess.js`, `stockfish-19-lite-single.*` | Bundled third-party rules and engine files |

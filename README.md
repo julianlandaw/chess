@@ -17,10 +17,24 @@ Use HTTP or HTTPS so the browser can load the Stockfish web worker and WebAssemb
 - **Play** a two-player or computer game. Select a piece and destination, drag it, or navigate with the arrow keys and use Enter or Space. U and R undo and redo, F flips the board, and Escape clears the selection. Choose Q, R, B or N when promoting.
 - **Practice** includes 13 tactical exercises, eight opening lines, five endgames against Stockfish and personal exercises. Openings teach one selected line per variation. A deviation can be a perfectly good chess move.
 - **Review** any game or click a move in the ledger. Select a move to see the position before it, then try another line. Analyze to see the graph, retry mistakes and reveal Stockfish’s preferred continuation. Positive evaluations favor White. Mate scores are separate from pawn scores.
-- **Games** imports a single PGN by pasting text or selecting a file. Review keeps the current game intact. Resume replaces the live position and archives the previous game. Download a PGN or copy it to the clipboard. Import retains the main line and tags, skipping comments, annotations and variations. The importer accepts up to 150 KB and 1,000 half-moves.
+- **Games** lets you search public archives or import a single PGN by pasting text or selecting a file. Review keeps the current game intact. Resume replaces the live position and archives the previous game. Download a PGN or copy it to the clipboard. Import retains the main line and tags, skipping comments, annotations and variations. The importer accepts up to 150 KB and 1,000 half-moves.
 - **Progress** tracks completed lessons, computer results, recent accuracy and mistakes by theme. Local and imported games count both sides. Computer games count the human player’s moves.
 
 Board and practice settings include FEN input, board themes, automatic orientation and optional adaptive difficulty. With adaptive strength on, starting another computer game raises or lowers the level by one after scoring at least 2½ or at most ½ out of the last three finished games at that level. A win earns one point and a draw earns half a point.
+
+## Find a player’s games
+
+Open **Games**, check any combination of databases, fill in each selected field and choose **Search games**. The same person can use different usernames on different sites.
+
+| Database | What to enter | How to browse |
+| --- | --- | --- |
+| [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) | Exact username such as `DrNykterstein` | The latest 20 games load first. Use **Load older games** for another batch. |
+| [Chess.com](https://www.chess.com/news/view/published-data-api) | Exact username such as `hikaru` | Start with the latest available month and pick another month from the menu. |
+| [Historical tournaments](https://github.com/mainali123/Chess-Dataset/tree/5721c8a71a0f9850d54fe6d5b2d8060abcab1357) | Choose a player or event such as `Fischer` or `World Championship 1972` | The collection covers 47 players and 99 events. Choose an event to find other participants. |
+
+Results show completed standard chess games with White listed first. Filter the loaded games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves from the start or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you reload or submit another search.
+
+Search sends the selected usernames to their respective sites and downloads historical PGNs from GitHub on demand. Filtering runs locally. A source can be unavailable, rate limited or blocked in some browsers. The other results stay available. If an account search fails, follow **Open player archive** and import a single PGN from the site.
 
 ## Timing and persistence
 

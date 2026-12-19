@@ -247,17 +247,70 @@
           </p>
         </section>
         <section class="tab-panel games-wrap" id="games-panel" hidden>
-          <p class="eyebrow">On this device</p>
-          <h2>Game library</h2>
-          <p>Import a single game to study it. Your current board stays saved.</p>
-          <label for="pgnInput">Paste PGN or choose a file</label>
-          <textarea id="pgnInput" rows="4" placeholder="1. e4 e5 2. Nf3 Nc6 …" spellcheck="false"></textarea>
-          <input type="file" id="pgnFile" accept=".pgn,.txt" aria-label="Open a PGN file" />
-          <button id="importPgn" class="primary-button">Import and review</button>
+          <h2>Find games</h2>
+          <p>Choose one or more databases. Use the player’s username on each site.</p>
+          <form id="gameSearch" autocomplete="off">
+            <div class="database-choice">
+              <label><input type="checkbox" id="useLichess" checked /> Lichess</label>
+              <input
+                type="text"
+                id="lichessName"
+                aria-label="Lichess username"
+                placeholder="Username, e.g. DrNykterstein"
+                spellcheck="false"
+                autocapitalize="none"
+                required
+              />
+            </div>
+            <div class="database-choice">
+              <label><input type="checkbox" id="useChesscom" /> Chess.com</label>
+              <input
+                type="text"
+                id="chesscomName"
+                aria-label="Chess.com username"
+                placeholder="Username, e.g. hikaru"
+                spellcheck="false"
+                autocapitalize="none"
+                required
+                disabled
+              />
+            </div>
+            <div class="database-choice">
+              <label><input type="checkbox" id="useHistorical" /> Historical tournaments</label>
+              <input
+                type="text"
+                id="historicalName"
+                aria-label="Historical player or event"
+                placeholder="Player or event, e.g. Fischer"
+                list="collections"
+                spellcheck="false"
+                required
+                disabled
+              />
+              <datalist id="collections"></datalist>
+              <small
+                >47 players and 99 events from the
+                <a href="https://github.com/mainali123/Chess-Dataset" target="_blank" rel="noreferrer"
+                  >PGN archive</a
+                >.
+              </small>
+            </div>
+            <button class="primary-button" id="searchGames">Search games</button>
+          </form>
+          <details id="pgnTools">
+            <summary>Import a PGN</summary>
+            <label for="pgnInput">Paste one game or choose a file</label>
+            <textarea
+              id="pgnInput"
+              rows="4"
+              placeholder="1. e4 e5 2. Nf3 Nc6 …"
+              spellcheck="false"
+            ></textarea>
+            <input type="file" id="pgnFile" accept=".pgn,.txt" aria-label="Open a PGN file" />
+            <button type="button" id="importPgn" class="primary-button">Import and review</button>
+          </details>
           <p id="importFeedback" role="status"></p>
           <button class="text-button" id="downloadCurrent">Download current PGN</button>
-          <h3>Saved games</h3>
-          <div id="saved-games"></div>
         </section>
         <section class="tab-panel games-wrap" id="progress-panel" hidden>
           <p class="eyebrow">Practice log</p>
@@ -266,6 +319,22 @@
           <button id="practiceMistakes" class="primary-button">Practice my mistakes</button>
         </section>
       </aside>
+      <section id="gameBrowser" class="games-wrap" aria-label="Game library" hidden>
+        <div class="library-heading">
+          <h2 id="libraryTitle">Saved games</h2>
+          <button class="mini-button" id="toggleLibrary" hidden>Saved games</button>
+        </div>
+        <div id="onlineGames" hidden>
+          <input
+            type="search"
+            id="gameFilter"
+            aria-label="Filter loaded games by player, event, year or ECO"
+            placeholder="Player, event, year or ECO"
+          />
+          <div id="searchResults"></div>
+        </div>
+        <div id="saved-games"></div>
+      </section>
     </main>
 
     <dialog id="promotionDialog">
@@ -298,6 +367,8 @@
     <script src="analysis.js"></script>
     <script src="board.js"></script>
     <script src="practice.js"></script>
+    <script src="database.js"></script>
+    <script src="game-search.js"></script>
     <script src="review.js"></script>
     <script src="library.js"></script>
     <script src="app.js"></script>

@@ -10,14 +10,28 @@ function renderGames() {
   list.replaceChildren();
   const games = Library.list('games');
   if (!games.length)
-    list.append(element('p', 'empty-state', 'Completed and restarted games will appear here.'));
+    list.append(
+      element(
+        'p',
+        'empty-state',
+        'Save a search result, import a PGN or finish a game to see it here. Review keeps your current board intact.',
+      ),
+    );
   for (const saved of games) {
     const card = element('article', 'saved-game');
     const heading = element('div', 'saved-game-head');
     const actions = element('div', 'saved-actions');
-    const label = saved.imported ? 'PGN' : saved.mode === 'computer' ? 'vs Stockfish' : 'Two players';
+    const tags = saved.imported && GameDatabase.headers(saved.pgn || '');
+    const players = tags && GameDatabase.title(tags);
+    const label = players
+      ? [saved.result, GameDatabase.details(tags)].filter(Boolean).join(' · ')
+      : saved.imported
+        ? 'PGN'
+        : saved.mode === 'computer'
+          ? 'vs Stockfish'
+          : 'Two players';
     heading.append(
-      element('strong', '', saved.result),
+      element('strong', '', players || saved.result),
       element('span', '', new Date(saved.date).toLocaleDateString()),
     );
     card.append(heading, element('span', '', label + ' · ' + saved.plies + ' half-moves'), actions);
@@ -25,7 +39,7 @@ function renderGames() {
       try {
         const game = new GameSession(saved);
         if (resume) replaceGame(game);
-        else switchTab('review', game);
+        else switchTab('review', game, players ? 0 : undefined);
       } catch (err) {
         $('importFeedback').textContent = err.message;
       }
@@ -159,6 +173,7 @@ function bindLibrary() {
       const game = new GameSession({ pgn: $('pgnInput').value, mode: 'local', imported: true });
       if (!game.moves.length) throw Error('Enter at least one legal move.');
       Library.archive(game);
+      showLibrary(true);
       $('importFeedback').textContent = '';
       $('pgnInput').value = '';
       $('pgnFile').value = '';

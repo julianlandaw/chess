@@ -150,6 +150,137 @@ async function size(width, height) {
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await delay(120);
 }
+// Keep CI deterministic and independent of public API availability and request limits.
+function mockArchives() {
+  window.realFetch = window.fetch;
+  window.requests = [];
+  const pgn = (white, black, event) =>
+    '[Event "' +
+    event +
+    '"]\n[White "' +
+    white +
+    '"]\n[Black "' +
+    black +
+    '"]\n[Result "1-0"]\n\n1.e4 e5 1-0';
+  window.fetch = async (url, options) => {
+    requests.push(url);
+    if (url.includes('/pending?')) {
+      window.pendingRequest = options.signal;
+      return new Promise((resolve, reject) =>
+        options.signal.addEventListener('abort', () => reject(options.signal.reason)),
+      );
+    }
+    if (url.includes('/absent?')) return new Response('', { status: 404 });
+    if (url.startsWith('https://lichess.org/api/games/user/Alice?')) {
+      const older = url.includes('until=');
+      return new Response(
+        Array.from({ length: older ? 1 : 20 }, (_, i) =>
+          JSON.stringify({
+            id: older ? 'oldgame1' : 'abcdef' + i,
+            createdAt: 1900000000000 - i,
+            variant: 'standard',
+            pgn: older
+              ? pgn('Alice', 'Older', 'Rapid').replace('1.e4', '1.Qh5')
+              : pgn('Alice', 'Bob', 'Blitz'),
+          }),
+        ).join('\n'),
+      );
+    }
+    if (url.endsWith('/bob/games/archives')) {
+      return Response.json({ archives: ['2024/01', '2024/02'] });
+    }
+    if (url.includes('/bob/games/2024/')) {
+      const month = url.slice(-2);
+      return Response.json({
+        games: [
+          {
+            rules: 'chess',
+            url: 'https://www.chess.com/game/live/9' + month,
+            pgn: pgn('Bob', 'Rival' + month, 'Live Chess'),
+          },
+        ],
+      });
+    }
+    if (url.endsWith('/Fischer.pgn')) {
+      return new Response(
+        Array.from({ length: 6 }, (_, i) =>
+          pgn('Fischer', i ? 'Opponent ' + i : 'Spassky', 'Test 1972'),
+        ).join('\n\n'),
+      );
+    }
+    throw Error('Unexpected archive request ' + url);
+  };
+}
+async function testGameSearch() {
+  await js('(' + mockArchives.toString() + ')()');
+  await click('useLichess');
+  await check('select at least one database', '$("searchGames").disabled');
+  await click('useHistorical');
+  await change('historicalName', 'Fischer');
+  await click('searchGames');
+  await until('document.querySelectorAll("#historicalResults article").length===5');
+  await check('search only selected database', 'requests.length===1 && requests[0].endsWith("/Fischer.pgn")');
+  await js('document.querySelector("#historicalResults .result-pages button").click()');
+  await check('page through historical results', '$("historicalResults").textContent.includes("Spassky")');
+  await click('useLichess');
+  await click('useChesscom');
+  await change('lichessName', 'Alice');
+  await change('chesscomName', 'Bob');
+  await click('searchGames');
+  await until('document.querySelectorAll("#searchResults article").length===11');
+  await check(
+    'combine all sources, newest month first',
+    'requests.length===5 && $("chesscomResults").textContent.includes("Rival02")',
+  );
+  await shot('search');
+  await js(
+    'const monthInput = $("chesscomResults").querySelector("select"); monthInput.value="2024/01";monthInput.dispatchEvent(new Event("change"))',
+  );
+  await until('$("chesscomResults").textContent.includes("Rival01")');
+  await js('document.querySelector("#lichessResults .result-pages button:last-child").click()');
+  await until('$("lichessResults").textContent.includes("Older")');
+  await js('document.querySelector("#lichessResults article button").click()');
+  await check(
+    'invalid moves in older games leave the current game intact',
+    'tab==="games" && session.moves[0].promotion==="q" && $("lichessResults").textContent.includes("Illegal move")',
+  );
+  await js('$("gameFilter").value="spassky 1972";$("gameFilter").dispatchEvent(new Event("input"))');
+  await check(
+    'filter loaded results across sources locally',
+    'requests.length===7 && document.querySelectorAll("#searchResults article").length===1',
+  );
+  await js('document.querySelector("#historicalResults article button").click()');
+  await check(
+    'review a historical game from move one without replacing or saving',
+    'tab==="review" && review.index===0 && $("reviewTitle").textContent==="Fischer vs Spassky" && session.moves[0].promotion==="q" && !Library.list("games").some(g=>g.id===review.source.id)',
+  );
+  await tab('games');
+  await js('document.querySelectorAll("#historicalResults article button")[1].click()');
+  await click('toggleLibrary');
+  await check(
+    'save search results with player names',
+    '!$("saved-games").hidden && $("saved-games").textContent.includes("Fischer vs Spassky")',
+  );
+  await click('toggleLibrary');
+  await check(
+    'keep filter when returning to search results',
+    '$("gameFilter").value==="spassky 1972" && document.querySelectorAll("#historicalResults article button")[1].disabled',
+  );
+  await click('useHistorical');
+  await change('lichessName', 'pending');
+  await click('searchGames');
+  await change('lichessName', 'absent');
+  await click('searchGames');
+  await until('$("lichessResults").querySelector("a") && $("chesscomResults").querySelector("article")');
+  await check(
+    'cancel stale requests and isolate failed sources',
+    'pendingRequest.aborted && !$("historicalResults") && $("lichessResults").querySelector("a").href.endsWith("/absent/all")',
+  );
+  await size(320, 730);
+  await check('multi-source results fit a narrow phone', 'document.documentElement.scrollWidth<=innerWidth');
+  await size(1280, 850);
+  await js('window.fetch=window.realFetch;void 0');
+}
 async function drag(from, to) {
   const points = await js(
     '[' +
@@ -286,6 +417,7 @@ try {
   await js('$("pgnInput").value="1. Qh5"');
   await click('importPgn');
   await check('invalid PGN rejected', 'tab==="games" && !!$("importFeedback").textContent');
+  await testGameSearch();
   await tab('puzzles');
   await js('practice.choose("tactics");practice.load(4)');
   await click('showPuzzle');

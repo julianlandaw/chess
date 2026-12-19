@@ -67,7 +67,11 @@ class Review {
     }
     this.flip = source === session ? flipped : source.color === 'b';
     $('reviewTitle').textContent =
-      source === session ? 'Review your game' : source.imported ? 'Imported game' : 'Saved game';
+      source === session
+        ? 'Review your game'
+        : source.imported
+          ? GameDatabase.title(new Map(source.tags)) || 'Imported game'
+          : 'Saved game';
     $('reviewIntro').textContent = source.moves.length
       ? 'Select a move to explore the position before it. Your game stays unchanged.'
       : 'Play some moves or import a game in Games to begin.';

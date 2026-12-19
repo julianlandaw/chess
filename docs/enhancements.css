@@ -625,3 +625,190 @@ button.move:hover {
 #downloadCurrent {
   width: 100%;
 }
+body[data-tab='games'] .board-column {
+  display: none;
+}
+@media (min-width: 861px) {
+  body[data-tab='games'] .workspace {
+    grid-template-columns: clamp(340px, 33vw, 385px) minmax(0, 720px);
+  }
+}
+#gameBrowser {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--panel);
+}
+#gameSearch,
+.database-choice,
+#searchResults {
+  display: grid;
+  gap: 10px;
+}
+.database-choice {
+  padding: 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+}
+.database-choice:has(:checked) {
+  background: var(--panel-2);
+}
+.database-choice label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.database-choice input[type='checkbox'] {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}
+.database-choice input:disabled,
+.database-choice input:disabled ~ small,
+.result-error:empty,
+.result-pages:empty,
+#importFeedback:empty {
+  display: none;
+}
+.database-choice input[type='text'],
+#gameFilter {
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border-radius: 7px;
+  border: 1px solid #4f584b;
+  background: #171c16;
+  color: var(--ink);
+  color-scheme: dark;
+  font: inherit;
+  font-size: 14px;
+}
+#gameSearch input::placeholder,
+#gameFilter::placeholder {
+  color: var(--muted);
+}
+.database-choice small,
+.game-result small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.database-choice a,
+.database-results a {
+  color: var(--accent);
+}
+#pgnTools {
+  margin: 18px 0;
+  border-top: 1px solid var(--line);
+}
+#pgnTools summary {
+  padding-top: 16px;
+  cursor: pointer;
+  font-size: 14px;
+}
+#pgnTools[open] summary {
+  margin-bottom: 12px;
+}
+.library-heading,
+.result-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#gameBrowser > .library-heading {
+  margin-bottom: 16px;
+}
+.library-heading h3 {
+  margin: 0;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.library-heading select {
+  width: auto;
+}
+.database-results {
+  padding-top: 20px;
+}
+.database-results p {
+  margin: 4px 0 10px;
+}
+.game-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 62px;
+  gap: 8px;
+  align-items: center;
+  padding-block: 13px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.game-result small {
+  margin-top: 4px;
+}
+.game-score {
+  color: var(--ink);
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.game-result .result-error {
+  color: #f4a191;
+  grid-column: 1 / -1;
+}
+.result-pages {
+  justify-content: end;
+  margin-top: 6px;
+}
+#saved-games .saved-game {
+  overflow-wrap: anywhere;
+}
+#saved-games .saved-game span {
+  font-size: 12px;
+}
+#saved-games .saved-game-head {
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+#saved-games .saved-game-head strong {
+  font-size: 14px;
+}
+@media (min-width: 1041px) {
+  #saved-games .saved-actions {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  #saved-games .danger {
+    grid-column: 5;
+  }
+}
+.review-hero h2 {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1040px) and (min-width: 861px), (max-width: 560px) {
+  .game-result {
+    grid-template-columns: 1fr auto 64px;
+  }
+  .game-result > div {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 860px) {
+  body[data-tab='games'] .side-panel {
+    margin-bottom: 0;
+  }
+  .database-choice input[type='text'],
+  #gameFilter {
+    font-size: 16px;
+  }
+}
+@media (max-width: 520px) {
+  #gameBrowser {
+    margin-inline: 10px;
+  }
+}

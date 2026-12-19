@@ -407,6 +407,7 @@ function switchTab(name, source, index) {
   stopWork();
   tab = name;
   document.body.dataset.tab = name;
+  $('gameBrowser').hidden = name !== 'games';
   document.querySelectorAll('[data-tab].tab-button').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === name);
     btn.setAttribute('aria-pressed', String(btn.dataset.tab === name));
@@ -599,6 +600,7 @@ window.addEventListener('pageshow', startClock);
 bindPreferences();
 syncSettings();
 bindLibrary();
+bindGameSearch();
 const size = Library.read('size', null);
 boardSizeIsManual = size !== null;
 updateBoardSize(size ?? defaultBoardSize(), false);
