@@ -57,7 +57,7 @@ function gameResult(item, saved) {
   return card;
 }
 
-// Each selected source owns its request, pagination and error state.
+// Each search owns its request, pagination and error state.
 class GameResults {
   constructor({ source, label, player, archive, issue, filters }) {
     this.source = source;
@@ -397,87 +397,85 @@ function showFilters({ position, side, result, white, black }) {
 }
 
 function bindGameSearch() {
-  const sources = [
-    ['lichess', 'Lichess', $('useLichess')],
-    ['chesscom', 'Chess.com', $('useChesscom')],
-    ['twic', 'The Week in Chess', $('useTwic')],
-    ['historical', 'Historical', $('useHistorical')],
-  ];
-  let groups = [];
+  const sources = document.querySelectorAll('#gameSearch .database-choice');
   const twic = bindTwic();
   const readFilters = bindFilters();
-  if (new URLSearchParams(location.search).get('source') === 'twic') {
-    $('useLichess').checked = false;
-    $('useTwic').checked = true;
-  }
+  let results;
   for (const name of GameDatabase.collections) $('collections').append(new Option(name, name));
-  function updateSources() {
-    for (const [source, , box] of sources) $(source + 'Name').disabled = !box.checked;
-    $('twicOptions').hidden = $('twicFile').disabled = $('twicIssue').disabled = !$('useTwic').checked;
-    $('searchGames').disabled = !sources.some(([, , box]) => box.checked);
+
+  function updateSource(opened) {
+    // Also enforce a single open panel in browsers without named details groups.
+    for (const panel of sources) {
+      if (opened && panel !== opened) panel.open = false;
+      for (const field of panel.querySelectorAll('input, select')) field.disabled = !panel.open;
+    }
+    const active = $('gameSearch').querySelector('.database-choice[open]');
+    $('searchGames').disabled = !active;
+    if (results && results.source !== active?.dataset.source) {
+      results.controller.abort();
+      results = null;
+      $('searchResults').replaceChildren();
+      $('toggleLibrary').hidden = true;
+      showLibrary(true);
+    }
   }
-  for (const [source, , box] of sources) {
-    box.onchange = updateSources;
-    const input = $(source + 'Name');
+  for (const panel of sources) {
+    panel.ontoggle = () => updateSource(panel.open ? panel : null);
+    const input = $(panel.dataset.source + 'Name');
     input.addEventListener('input', () => input.setCustomValidity(''));
   }
-  updateSources();
+  updateSource();
   $('gameSearch').onsubmit = (event) => {
     event.preventDefault();
+    const panel = $('gameSearch').querySelector('.database-choice[open]');
+    if (!panel) return;
     const filters = readFilters();
     if (!filters) return;
-    const searches = [];
-    for (const [source, label, box] of sources) {
-      if (!box.checked) continue;
-      const input = $(source + 'Name');
+    const source = panel.dataset.source;
+    const input = $(source + 'Name');
+    const search = { source, label: panel.querySelector('summary').textContent, filters };
+    if (source === 'twic') {
+      if (!twic.archive) {
+        $('twicFile').focus();
+        $('twicStatus').textContent = 'Choose twic.qkdb and wait for the index to open.';
+        return;
+      }
+      search.player = input.value.trim();
+      search.archive = twic.archive;
+      search.issue = Number($('twicIssue').value);
+    } else {
       try {
-        if (source === 'twic') {
-          if (!twic.archive) {
-            $('twicFile').focus();
-            $('twicStatus').textContent = 'Choose twic.qkdb and wait for the index to open.';
-            return;
-          }
-          searches.push({
-            source,
-            label,
-            player: input.value.trim(),
-            archive: twic.archive,
-            issue: Number($('twicIssue').value),
-          });
-          continue;
-        }
-        const player =
+        search.player =
           source === 'historical'
             ? GameDatabase.findCollection(input.value)
             : GameDatabase.username(input.value);
-        if (!player) throw Error('Choose a player or event from the list. Try Fischer or Candidates 2022.');
-        searches.push({ source, label, player });
+        if (!search.player)
+          throw Error('Choose a player or event from the list. Try Fischer or Candidates 2022.');
       } catch (err) {
         input.setCustomValidity(err.message);
         input.reportValidity();
         return;
       }
     }
-    for (const group of groups) group.controller.abort();
+    results?.controller.abort();
     $('importFeedback').textContent = '';
     $('searchResults').replaceChildren();
     $('gameFilter').value = '';
     $('toggleLibrary').hidden = false;
     showLibrary(false);
     showFilters(filters);
-    groups = searches.map((search) => new GameResults({ ...search, filters }));
-    for (const group of groups) group.load();
+    results = new GameResults(search);
+    results.load();
     if (window.innerWidth <= 860 || $('gameBrowser').getBoundingClientRect().top < 0)
       $('gameBrowser').scrollIntoView({ block: 'start' });
   };
   $('gameFilter').oninput = () => {
-    for (const group of groups) {
-      group.page = 0;
-      group.render();
-    }
+    if (!results) return;
+    results.page = 0;
+    results.render();
   };
   $('toggleLibrary').onclick = () => {
     showLibrary($('saved-games').hidden);
-    if (!$('onlineGames').hidden) for (const group of groups) group.render();
+    if (!$('onlineGames').hidden) results?.render();
   };
 }

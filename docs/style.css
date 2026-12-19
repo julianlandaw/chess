@@ -692,26 +692,58 @@ input[type='range'] {
 }
 #review-list {
   display: grid;
-  gap: 7px;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr);
   max-height: 405px;
   overflow: auto;
 }
+.review-row {
+  display: grid;
+  grid-template-columns: 3.5ch repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  font-size: 12px;
+}
+.review-number,
+.review-skip {
+  align-self: center;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.review-skip {
+  text-align: center;
+}
 .review-move {
-  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 6px 8px;
+  min-height: 36px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: #292e28;
   cursor: pointer;
 }
+.review-row:has(.classification) .review-move {
+  justify-content: flex-start;
+}
+.review-final {
+  padding: 9px 10px;
+}
 .review-top {
+  width: 100%;
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  align-items: baseline;
+  gap: 3px 6px;
+  font-size: 13px;
 }
 .classification {
   color: var(--accent);
   font-weight: 800;
+  font-size: 11px;
 }
 .classification.best {
   color: #9bbd92;
@@ -723,7 +755,7 @@ input[type='range'] {
   color: #e27461;
 }
 .review-detail {
-  margin-top: 5px;
+  margin-top: 3px;
   color: var(--muted);
   font-size: 10px;
   line-height: 1.4;

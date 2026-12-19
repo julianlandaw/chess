@@ -1,10 +1,28 @@
 // The clock starts after the opening move. Background and study time are paused.
 class GameClock {
+  // Keep the existing seconds+increment save format, with millisecond precision.
+  static control(base, increment) {
+    const ms = [base, increment].map((sec) => Math.round(sec * 1000));
+    if (!ms.every((n) => Number.isSafeInteger(n) && n >= 0) || !ms.some(Boolean)) return 'none';
+    return ms[0] / 1000 + '+' + ms[1] / 1000;
+  }
+  static format(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const rest = Math.round((seconds % 60) * 1000) / 1000;
+    return minutes + ':' + (rest < 10 ? '0' : '') + rest;
+  }
   constructor(control, saved, plies = 0) {
-    const [base, bonus] = control.split('+').map(Number);
-    this.enabled = base > 0;
-    this.increment = bonus * 1000 || 0;
-    this.initial = { w: base * 1000 || 0, b: base * 1000 || 0 };
+    this.control =
+      typeof control === 'string' && /^\d+(?:\.\d{1,3})?\+\d+(?:\.\d{1,3})?$/.test(control)
+        ? GameClock.control(...control.split('+').map(Number))
+        : 'none';
+    this.enabled = this.control !== 'none';
+    const [base, bonus] = this.enabled ? this.control.split('+').map(Number) : [0, 0];
+    this.base = Math.round(base * 1000);
+    this.increment = Math.round(bonus * 1000);
+    // In a 0+N game each player starts with one increment for the first turn.
+    const initial = this.base || this.increment;
+    this.initial = { w: initial, b: initial };
     const valid = (t) => t && [t.w, t.b].every((v) => Number.isFinite(v) && v >= 0);
     this.remaining = { ...(valid(saved?.remaining) ? saved.remaining : this.initial) };
     this.snapshots = Array.from({ length: plies + 1 }, (_, i) => {
@@ -26,7 +44,7 @@ class GameClock {
     this.since = null;
   }
   moved(side) {
-    if (this.enabled) this.remaining[side] += this.increment;
+    if (this.base || this.snapshots.length > 1) this.remaining[side] += this.increment;
     this.snapshots.push({ ...this.remaining });
   }
   rollback() {
@@ -44,7 +62,7 @@ class GameClock {
     return { remaining: this.remaining, snapshots: this.snapshots };
   }
   display(side) {
-    const seconds = Math.ceil(this.remaining[side] / 1000);
-    return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    const ms = this.remaining[side];
+    return GameClock.format(ms < 10000 ? Math.ceil(ms / 100) / 10 : Math.ceil(ms / 1000));
   }
 }

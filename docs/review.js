@@ -88,9 +88,9 @@ class Review {
     this.feedback = '';
     this.hint = null;
     this.render();
-    const list = $('review-list'),
-      row = list.children[this.index];
-    if (row) list.scrollTop = row.offsetTop - list.clientHeight / 3;
+    const list = $('review-list');
+    const selected = this.moveButtons[this.index];
+    if (selected) list.scrollTop = selected.offsetTop - list.clientHeight / 3;
   }
   async analyze() {
     if (this.busy || this.checking || !this.source.moves.length) return;
@@ -153,11 +153,22 @@ class Review {
     const list = $('review-list');
     list.replaceChildren();
     const report = this.report;
+    let pair;
     this.source.moves.forEach((move, i) => {
+      const fen = this.positions[i].fen;
+      if (!pair || move.color === 'w') {
+        pair = element('div', 'review-row');
+        pair.append(element('span', 'review-number', fen.split(' ')[5] + '.'));
+        if (move.color === 'b') pair.append(element('span', 'review-skip', '…'));
+        list.append(pair);
+      }
       const row = report?.rows[i];
       const btn = button('', () => this.select(i), 'review-move');
-      const head = element('div', 'review-top');
-      head.append(element('strong', '', Rules.number(this.positions[i].fen, move.color) + ' ' + move.san));
+      const head = element('span', 'review-top');
+      head.append(element('strong', '', move.san));
+      btn.append(
+        element('span', 'sr-only', Rules.number(fen, move.color) + ' ' + Rules.color(move.color) + ' '),
+      );
       if (row) {
         const cls = row.loss === null ? '' : row.loss < 80 ? 'best' : row.grade.toLowerCase();
         head.append(element('span', 'classification ' + cls, row.grade));
@@ -174,18 +185,19 @@ class Review {
                 : row.theme.endsWith('mate')
                   ? row.theme
                   : (row.loss / 100).toFixed(2) + ' pawns lost';
-        btn.append(element('div', 'review-detail', detail));
+        btn.append(element('span', 'review-detail', detail));
       }
-      list.append(btn);
+      pair.append(btn);
     });
     if (this.source.moves.length)
       list.append(
         button(
           'Final position · ' + Rules.label(this.source.end),
           () => this.select(this.source.moves.length),
-          'review-move',
+          'review-move review-final',
         ),
       );
+    this.moveButtons = list.querySelectorAll('.review-move');
     if (!report) return;
     const stats = ['w', 'b'].map((c) =>
       metric(accuracyLabel(Analysis.accuracy(report.rows.filter((r) => r.move.color === c))), Rules.color(c)),
@@ -280,7 +292,11 @@ class Review {
     $('retryMove').disabled = !row?.best || this.busy || this.checking;
     $('revealMove').disabled = !row?.best || this.busy || this.checking;
     $('nextMistake').disabled = !this.mistakes.length || this.busy;
-    [...$('review-list').children].forEach((btn, i) => btn.classList.toggle('current', i === this.index));
+    this.moveButtons.forEach((btn, i) => {
+      btn.classList.toggle('current', i === this.index);
+      if (i === this.index) btn.setAttribute('aria-current', 'step');
+      else btn.removeAttribute('aria-current');
+    });
     this.graph();
   }
 }

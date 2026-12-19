@@ -16,7 +16,7 @@ Use HTTP or HTTPS so the browser can load the Stockfish web worker and WebAssemb
 
 - **Play** a two-player or computer game. Select a piece and destination, drag it, or navigate with the arrow keys and use Enter or Space. U and R undo and redo, F flips the board, and Escape clears the selection. Choose Q, R, B or N when promoting.
 - **Practice** includes 13 tactical exercises, eight opening lines, five endgames against Stockfish and personal exercises. Openings teach one selected line per variation. A deviation can be a perfectly good chess move.
-- **Review** any game or click a move in the ledger. Select a move to see the position before it, then try another line. Analyze to see the graph, retry mistakes and reveal Stockfish’s preferred continuation. Positive evaluations favor White. Mate scores are separate from pawn scores.
+- **Review** any game or click a move in the ledger. Each numbered row shows White on the left and Black on the right. Select either move to see the position before it, then try another line. Analyze to see the graph, retry mistakes and reveal Stockfish’s preferred continuation. Positive evaluations favor White. Mate scores are separate from pawn scores.
 - **Games** lets you search public archives or import a single PGN by pasting text or selecting a file. Review keeps the current game intact. Resume replaces the live position and archives the previous game. Download a PGN or copy it to the clipboard. Import retains the main line and tags, skipping comments, annotations and variations. The importer accepts up to 150 KB and 1,000 half-moves.
 - **Progress** tracks completed lessons, computer results, recent accuracy and mistakes by theme. Local and imported games count both sides. Computer games count the human player’s moves.
 
@@ -24,23 +24,23 @@ Board and practice settings include FEN input, board themes, automatic orientati
 
 ## Find a player’s games
 
-Open **Games**, check any combination of databases, fill in each selected field and choose **Search games**. The same person can use different usernames on different sites.
+Open **Games** and select the arrow beside a database. All four start closed. Opening one closes the previous database and clears its results. Fill in the search fields, add optional filters and choose **Search games**.
 
 | Database | What to enter | How to browse |
 | --- | --- | --- |
-| [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) | Exact username such as `DrNykterstein` | The latest 20 games load first. Use **Load older games** for another batch. |
-| [Chess.com](https://www.chess.com/news/view/published-data-api) | Exact username such as `hikaru` | Start with the latest available month and pick another month from the menu. |
 | [The Week in Chess](#the-week-in-chess) | A surname or FIDE ID, or leave blank to browse a week | Open your local `twic.qkdb` and search all indexed weeks or one issue. |
 | [Historical tournaments](https://github.com/mainali123/Chess-Dataset/tree/5721c8a71a0f9850d54fe6d5b2d8060abcab1357) | Choose a player or event such as `Fischer` or `World Championship 1972` | The collection covers 47 players and 99 events. Choose an event to find other participants. |
+| [Chess.com](https://www.chess.com/news/view/published-data-api) | Exact username such as `hikaru` | Start with the latest available month and pick another month from the menu. |
+| [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) | Exact username such as `DrNykterstein` | The latest 20 games load first. Use **Load older games** for another batch. |
 
-Results list White first. Filter the loaded games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you reload or submit another search.
+Results list White first. Filter the loaded games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you close the database, reload or submit another search.
 
-Search sends the selected usernames to their respective sites and downloads historical PGNs from GitHub on demand. Filtering runs locally. A source can be unavailable, rate limited or blocked in some browsers. The other results stay available. If an account search fails, follow **Open player archive** and import a single PGN from the site.
+Account searches send the username to the selected site. Historical searches download PGNs from GitHub on demand. Filtering runs locally. A source can be unavailable, rate limited or blocked in some browsers. If an account search fails, follow **Open player archive** and import a single PGN from the site.
 
 ### Search by position, rating or color
 
 1. Play a line on the board or navigate to a position in Review. In **Games → Position, ratings & color**, choose **Use play board** or **Use review board**. You can also paste a FEN with four or six fields. The **Find this position in Games** button in Review copies the position, including any variation you are exploring.
-2. Choose your sources. TWIC can search every indexed issue without a player name. Lichess checks one batch of 20 games at a time, Chess.com checks the chosen month, and Historical checks the selected player or event collection. **Load older games** applies the same filters to the next Lichess batch.
+2. Choose a database. TWIC can search every indexed issue without a player name. Lichess checks one batch of 20 games at a time, Chess.com checks the chosen month, and Historical checks the selected player or event collection. **Load older games** applies the same filters to the next Lichess batch.
 3. Optionally choose a named player’s color, the game result and minimum or maximum ratings for each side. Limits include the endpoints. A missing rating only excludes a game if that side has a rating limit. Ratings come from the original game and may use different scales across sites.
 4. Choose **Search games**. The preview shows the position you searched for. Choose **Review** to open a game at the first occurrence. **Clear filters** removes the position and rating, color and result limits for the next search.
 
@@ -50,7 +50,7 @@ Search follows the main line. Different move orders can reach the same position.
 
 Mark Crowther publishes [weekly PGN downloads](https://theweekinchess.com/twic) and an [older archive](https://theweekinchess.com/twic-archive-2). TWIC specifies personal use and [asks online projects to contact the publisher](https://theweekinchess.com/). Keep the data private. The downloaded files and derived databases are ignored by Git and live outside the web root.
 
-1. Open **Games → The Week in Chess**, or go straight to [TWIC search on the local site](http://localhost:8000/?tab=games&source=twic). Uncheck other databases if you only want TWIC.
+1. Open [Games](http://localhost:8000/?tab=games) and expand **The Week in Chess**.
 2. Choose `twic-data/twic.qkdb` from this checkout. The page reads portions of the file on demand. It sends no TWIC searches or games to a server. Select the file again after a reload or update.
 3. Search for a surname such as `Carlsen` or a FIDE ID such as `1503014`. The suggestions show game counts. Select a suggestion to narrow the search to one player record. Type an opponent, event, year or ECO code in the results filter.
 4. To browse a week, leave the player and position blank and choose an issue. **Download week PGN** exports the full week for import into ChessBase, even when the screen is filtered. With no player or filters, the newest issue opens by default.
@@ -81,6 +81,8 @@ To rebuild the browser copy from SQLite without downloading anything, run `pytho
 The indexer uses [chess-library v0.9.12](https://github.com/Disservin/chess-library/tree/e6ef6b7a54a38534864f4cdafe8354162cd3e23e). Its MIT license is included in [the bundled header](tools/vendor/chess.hpp).
 
 ## Timing and persistence
+
+Before playing, choose **Play → Clock → Custom…** to set minutes, seconds and the increment per move for both players. Seconds and increments accept up to three decimal places. For a 7½-minute game with a two-second increment, enter 7 minutes, 30 seconds and 2 seconds, then choose **Set clock**. With zero starting time and a positive increment, each player starts with one increment. Choose **No clock** for untimed play.
 
 The clock starts after the first move. Time pauses outside Play, while the page is hidden, and when you stop the computer. A move must arrive before the flag falls to earn increment. Takebacks restore the previous clock snapshot. Resigning or recording a practice draw requires confirmation.
 

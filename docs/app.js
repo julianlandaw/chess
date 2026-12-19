@@ -365,7 +365,16 @@ async function maybeComputerMove(animate = false) {
 function syncSettings() {
   $('opponentMode').value = session.mode;
   $('humanColor').value = session.color;
-  $('timeControl').value = session.time;
+  const control = $('timeControl');
+  if (![...control.options].some((option) => option.value === session.time)) {
+    const option = $('lastCustomTime') || new Option();
+    option.id = 'lastCustomTime';
+    option.value = session.time;
+    option.textContent =
+      GameClock.format(session.clock.base / 1000) + ' + ' + session.clock.increment / 1000 + 's';
+    control.add(option, control.querySelector('[value="custom"]'));
+  }
+  control.value = session.time;
   $('personality').value = session.personality;
   $('engineLevel').value = session.level;
 }
@@ -544,10 +553,42 @@ $('personality').onchange = () => {
   session.personality = $('personality').value;
   save();
 };
+function setTimeControl(time) {
+  if (time !== session.time)
+    replaceGame(new GameSession({ ...session.options, time, startFen: session.startFen }));
+}
+$('timeControl').onchange = () => {
+  const time = $('timeControl').value;
+  if (time !== 'custom') return setTimeControl(time);
+  $('timeControl').value = session.time;
+  const seconds = session.clock.enabled ? session.clock.base / 1000 : 300;
+  $('clockMinutes').value = Math.floor(seconds / 60);
+  $('clockSeconds').value = (session.clock.base % 60000) / 1000;
+  $('clockIncrement').value = session.clock.increment / 1000;
+  $('clockFeedback').textContent = '';
+  $('clockDialog').showModal();
+  $('clockMinutes').select();
+};
+$('cancelClock').onclick = () => $('clockDialog').close();
+$('clockForm').oninput = () => {
+  $('clockFeedback').textContent = '';
+};
+$('clockForm').onsubmit = (event) => {
+  event.preventDefault();
+  const base = $('clockMinutes').valueAsNumber * 60 + $('clockSeconds').valueAsNumber;
+  const increment = $('clockIncrement').valueAsNumber;
+  const time = GameClock.control(base, increment);
+  if (time === 'none') {
+    $('clockFeedback').textContent =
+      base || increment ? 'That time is too large.' : 'Enter a starting time or an increment above zero.';
+    return;
+  }
+  $('clockDialog').close();
+  setTimeControl(time);
+};
 for (const [id, key] of [
   ['humanColor', 'color'],
   ['opponentMode', 'mode'],
-  ['timeControl', 'time'],
 ]) {
   $(id).onchange = () =>
     replaceGame(
@@ -576,7 +617,7 @@ document.addEventListener('keydown', (event) => {
     if (/^[qrbn]$/.test(key)) document.querySelector('[data-piece="' + key + '"]').click();
     return;
   }
-  if ($('confirmDialog').open) return;
+  if ($('confirmDialog').open || $('clockDialog').open) return;
   if (key === 'escape') board.clear();
   if (key === 'f') $('flip').click();
   if (tab === 'play' && key === 'u') $('undo').click();

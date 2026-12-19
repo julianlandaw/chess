@@ -32,6 +32,27 @@
   border-color: var(--danger);
   background: #8c3f32;
 }
+.clock-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 20px 0;
+}
+.clock-fields input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 7px;
+  border: 1px solid #4f584b;
+  background: #171c16;
+  color: var(--ink);
+  color-scheme: dark;
+  font: inherit;
+  font-size: 16px;
+}
+#clockFeedback {
+  color: #f4a191;
+}
 .board-size-control {
   width: min(340px, calc(100% - 20px));
   grid-template-columns: auto 1fr 40px auto;
@@ -640,9 +661,9 @@ body[data-tab='games'] .board-column {
   background: var(--panel);
 }
 #gameSearch,
-.database-choice,
 #searchResults {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .database-choice,
@@ -652,23 +673,15 @@ body[data-tab='games'] .board-column {
   border-radius: 9px;
   border: 1px solid var(--line);
 }
-.database-choice:has(:checked) {
+.database-choice[open] {
   background: var(--panel-2);
 }
-.database-choice label {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--ink);
-  cursor: pointer;
+.database-choice[open] summary {
+  margin-bottom: 12px;
+  color: var(--accent);
 }
-.database-choice input[type='checkbox'] {
-  margin: 0;
-  width: 17px;
-  height: 17px;
-  accent-color: var(--accent);
+.database-choice > small {
+  margin-top: 9px;
 }
 #twicOptions {
   display: grid;
@@ -687,8 +700,6 @@ body[data-tab='games'] .board-column {
 #twicOptions select {
   font-size: 14px;
 }
-.database-choice input:disabled,
-.database-choice input:disabled ~ small,
 .result-error:empty,
 .result-pages:empty,
 #importFeedback:empty {
@@ -724,6 +735,7 @@ body[data-tab='games'] .board-column {
 .database-results a {
   color: var(--accent);
 }
+.database-choice summary,
 #gameFilters summary {
   font-size: 14px;
   font-weight: 600;

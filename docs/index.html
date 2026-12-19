@@ -120,6 +120,7 @@
                 <option value="180+2">3 min + 2 sec</option>
                 <option value="300+3">5 min + 3 sec</option>
                 <option value="600+0">10 minutes</option>
+                <option value="custom">Custom…</option>
               </select>
             </div>
             <div class="field">
@@ -249,36 +250,11 @@
         </section>
         <section class="tab-panel games-wrap" id="games-panel" hidden>
           <h2>Find games</h2>
-          <p>Choose one or more databases. Use usernames for online accounts and surnames for tournaments.</p>
+          <p>Open a database to search its games.</p>
           <form id="gameSearch" autocomplete="off">
-            <div class="database-choice">
-              <label><input type="checkbox" id="useLichess" checked /> Lichess</label>
-              <input
-                type="text"
-                id="lichessName"
-                aria-label="Lichess username"
-                placeholder="Username, e.g. DrNykterstein"
-                spellcheck="false"
-                autocapitalize="none"
-                required
-              />
-            </div>
-            <div class="database-choice">
-              <label><input type="checkbox" id="useChesscom" /> Chess.com</label>
-              <input
-                type="text"
-                id="chesscomName"
-                aria-label="Chess.com username"
-                placeholder="Username, e.g. hikaru"
-                spellcheck="false"
-                autocapitalize="none"
-                required
-                disabled
-              />
-            </div>
-            <div class="database-choice">
-              <label><input type="checkbox" id="useTwic" /> The Week in Chess</label>
-              <div id="twicOptions" hidden>
+            <details class="database-choice" name="database" data-source="twic">
+              <summary id="useTwic">The Week in Chess</summary>
+              <div id="twicOptions">
                 <label for="twicFile">Open a private TWIC database</label>
                 <input type="file" id="twicFile" accept=".qkdb" disabled />
                 <small id="twicStatus" role="status"
@@ -309,9 +285,9 @@
                   >
                 </small>
               </div>
-            </div>
-            <div class="database-choice">
-              <label><input type="checkbox" id="useHistorical" /> Historical tournaments</label>
+            </details>
+            <details class="database-choice" name="database" data-source="historical">
+              <summary id="useHistorical">Historical tournaments</summary>
               <input
                 type="text"
                 id="historicalName"
@@ -329,7 +305,33 @@
                   >PGN archive</a
                 >.
               </small>
-            </div>
+            </details>
+            <details class="database-choice" name="database" data-source="chesscom">
+              <summary id="useChesscom">Chess.com</summary>
+              <input
+                type="text"
+                id="chesscomName"
+                aria-label="Chess.com username"
+                placeholder="Username, e.g. hikaru"
+                spellcheck="false"
+                autocapitalize="none"
+                required
+                disabled
+              />
+            </details>
+            <details class="database-choice" name="database" data-source="lichess">
+              <summary id="useLichess">Lichess</summary>
+              <input
+                type="text"
+                id="lichessName"
+                aria-label="Lichess username"
+                placeholder="Username, e.g. DrNykterstein"
+                spellcheck="false"
+                autocapitalize="none"
+                required
+                disabled
+              />
+            </details>
             <details id="gameFilters">
               <summary>Position, ratings &amp; color</summary>
               <div class="search-fields">
@@ -411,7 +413,7 @@
               </div>
             </details>
             <small role="status" id="filterFeedback"></small>
-            <button class="primary-button" id="searchGames">Search games</button>
+            <button class="primary-button" id="searchGames" disabled>Search games</button>
           </form>
           <details id="pgnTools">
             <summary>Import a PGN</summary>
@@ -453,6 +455,32 @@
         <div id="saved-games"></div>
       </section>
     </main>
+
+    <dialog id="clockDialog" aria-labelledby="clockTitle">
+      <form id="clockForm">
+        <h2 id="clockTitle">Custom clock</h2>
+        <p>Set the starting time for each player.</p>
+        <div class="clock-fields">
+          <div class="field">
+            <label for="clockMinutes">Minutes</label>
+            <input id="clockMinutes" type="number" inputmode="numeric" min="0" required autofocus />
+          </div>
+          <div class="field">
+            <label for="clockSeconds">Seconds</label>
+            <input id="clockSeconds" type="number" inputmode="decimal" min="0" step="0.001" required />
+          </div>
+          <div class="field wide">
+            <label for="clockIncrement">Increment per move (seconds)</label>
+            <input id="clockIncrement" type="number" inputmode="decimal" min="0" step="0.001" required />
+          </div>
+        </div>
+        <p id="clockFeedback" role="status"></p>
+        <div class="inline-actions">
+          <button type="button" id="cancelClock" class="text-button">Cancel</button>
+          <button type="submit" id="setClock" class="primary-button">Set clock</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="promotionDialog">
       <h2>Choose a piece</h2>

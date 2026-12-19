@@ -190,6 +190,49 @@ test('mate, stalemate, missing data and centipawn scores stay distinct', () => {
   assert.equal(draw.end.reason, 'Stalemate');
   assert.deepEqual(Analysis.evaluation({ end: draw.end }), { cp: 0 });
 });
+test('custom time controls preserve subsecond increments, undo and reload', () => {
+  const g = local({ time: '5415+0.25' });
+  assert.equal(g.clock.display('w'), '90:15');
+  play(g, 'e2e4', 0);
+  play(g, 'e7e5', 1200);
+  const copy = new GameSession(g.serialize());
+  assert.equal(copy.time, '5415+0.25');
+  assert.deepEqual(copy.clock.remaining, { w: 5415250, b: 5414050 });
+  copy.undo();
+  assert.deepEqual(copy.clock.remaining, { w: 5415250, b: 5415000 });
+  copy.redoMove();
+  assert.deepEqual(copy.clock.remaining, g.clock.remaining);
+  const tiny = local({ time: '0.5+0' });
+  assert.equal(tiny.clock.display('w'), '0:00.5');
+  play(tiny, 'e2e4', 0);
+  assert.equal(tiny.tick(499), false);
+  assert.equal(tiny.tick(500), true);
+});
+test('increment-only games start each side with one increment', () => {
+  const g = local({ time: '0+3' });
+  assert.deepEqual(g.clock.remaining, { w: 3000, b: 3000 });
+  play(g, 'e2e4', 0);
+  assert.deepEqual(g.clock.remaining, { w: 3000, b: 3000 });
+  play(g, 'e7e5', 2000);
+  assert.deepEqual(g.clock.remaining, { w: 3000, b: 4000 });
+});
+test('invalid saved controls do not start a clock', () => {
+  for (const time of [
+    null,
+    300,
+    'custom',
+    '0+0',
+    '10-2',
+    '-3+1',
+    '10+-1',
+    '5+Infinity',
+    '9'.repeat(400) + '+0',
+  ]) {
+    const g = local({ time });
+    assert.equal(g.time, 'none');
+    assert.equal(g.clock.enabled, false);
+  }
+});
 test('time expires before a last-second increment and survives a reload', () => {
   const g = local({ time: '180+2' });
   play(g, 'e2e4', 0);

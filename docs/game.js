@@ -174,8 +174,8 @@ class GameSession {
     this.color = data.color === 'b' ? 'b' : 'w';
     this.level = [1, 2, 3, 4, 5].includes(data.level) ? data.level : 3;
     this.personality = ['solid', 'creative'].includes(data.personality) ? data.personality : 'balanced';
-    this.time = ['180+2', '300+3', '600+0'].includes(data.time) ? data.time : 'none';
-    this.clock = new GameClock(this.time, data.clock, this.moves.length);
+    this.clock = new GameClock(data.time, data.clock, this.moves.length);
+    this.time = this.clock.control;
     if (
       data.end &&
       [Rules.draw, '1-0', '0-1'].includes(data.end.result) &&

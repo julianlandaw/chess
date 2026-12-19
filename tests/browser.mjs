@@ -136,6 +136,67 @@ async function local() {
   await click('newGame');
   if (await js('session.mode!=="local"')) await change('opponentMode', 'local');
 }
+async function testCustomClock() {
+  await change('timeControl', 'custom');
+  await check(
+    'open custom clock without changing the game',
+    '$("clockDialog").open && session.time==="none"',
+  );
+  await change('clockMinutes', '0');
+  await click('setClock');
+  await check('prevent a zero clock', '$("clockDialog").open && !!$("clockFeedback").textContent');
+  await change('clockMinutes', '7');
+  await js('$("clockMinutes").dispatchEvent(new Event("input", {bubbles:true}))');
+  await change('clockSeconds', '15');
+  await change('clockIncrement', '2.5');
+  await size(320, 730);
+  await check('clock form fits a phone', '$("clockDialog").scrollWidth <= $("clockDialog").clientWidth');
+  await shot('custom-clock');
+  await size(1280, 850);
+  await click('setClock');
+  await check(
+    'set custom time for both players',
+    `
+    !$("clockDialog").open && $("timeControl").value==="435+2.5" && session.clock.increment===2500 &&
+    $("white-clock").textContent==="7:15" && $("black-clock").textContent==="7:15"`,
+  );
+  await change('timeControl', 'custom');
+  await check(
+    'edit the current time',
+    '$("clockMinutes").value==="7" && $("clockSeconds").value==="15" && $("clockIncrement").value==="2.5"',
+  );
+  await change('clockMinutes', '90');
+  await click('cancelClock');
+  await check(
+    'cancel keeps the custom clock',
+    '$("timeControl").value===session.time && session.time==="435+2.5"',
+  );
+  await moves('e2', 'e4');
+  await check(
+    'clock locks and credits the chosen increment',
+    '$("timeControl").disabled && session.clock.remaining.w===437500',
+  );
+  await load('index.html?restore=custom');
+  await check(
+    'restore a running custom clock',
+    '$("timeControl").value==="435+2.5" && session.clock.remaining.w===437500 && session.clock.since!==null',
+  );
+  await click('newGame');
+  await check(
+    'new game reuses the custom control',
+    'session.clock.remaining.w===435000 && session.clock.remaining.b===435000',
+  );
+  await change('timeControl', 'custom');
+  await change('clockMinutes', '0');
+  await change('clockSeconds', '45');
+  await change('clockIncrement', '0');
+  await click('setClock');
+  await check(
+    'change the custom control to a short game without increment',
+    '$("timeControl").value==="45+0" && session.clock.remaining.w===45000 && session.clock.increment===0',
+  );
+  await change('timeControl', 'none');
+}
 async function clean() {
   await tab('games');
   await js('localStorage.clear()');
@@ -214,41 +275,30 @@ function mockArchives() {
 }
 async function testGameSearch() {
   await js('(' + mockArchives.toString() + ')()');
-  await click('useLichess');
-  await check('select at least one database', '$("searchGames").disabled');
+  await check(
+    'all four databases start closed in the requested order',
+    `
+    [...document.querySelectorAll('.database-choice summary')].map(s => s.textContent).join('|')
+      === 'The Week in Chess|Historical tournaments|Chess.com|Lichess' &&
+    !document.querySelector('.database-choice[open]') && $('searchGames').disabled &&
+    [...document.querySelectorAll('.database-choice input, .database-choice select')].every(el=>el.disabled && !el.checkVisibility())`,
+  );
+  await click('useTwic');
+  await until('!$("twicFile").disabled && !$("searchGames").disabled');
+  await click('useTwic');
+  await until('$("twicFile").disabled && $("searchGames").disabled');
   await click('useHistorical');
+  await until('!$("historicalName").disabled');
   await change('historicalName', 'Fischer');
   await click('searchGames');
   await until('document.querySelectorAll("#historicalResults article").length===5');
   await check('search only selected database', 'requests.length===1 && requests[0].endsWith("/Fischer.pgn")');
   await js('document.querySelector("#historicalResults .result-pages button").click()');
   await check('page through historical results', '$("historicalResults").textContent.includes("Spassky")');
-  await click('useLichess');
-  await click('useChesscom');
-  await change('lichessName', 'Alice');
-  await change('chesscomName', 'Bob');
-  await click('searchGames');
-  await until('document.querySelectorAll("#searchResults article").length===11');
-  await check(
-    'combine all sources, newest month first',
-    'requests.length===5 && $("chesscomResults").textContent.includes("Rival02")',
-  );
-  await shot('search');
-  await js(
-    'const monthInput = $("chesscomResults").querySelector("select"); monthInput.value="2024/01";monthInput.dispatchEvent(new Event("change"))',
-  );
-  await until('$("chesscomResults").textContent.includes("Rival01")');
-  await js('document.querySelector("#lichessResults .result-pages button:last-child").click()');
-  await until('$("lichessResults").textContent.includes("Older")');
-  await js('document.querySelector("#lichessResults article button").click()');
-  await check(
-    'invalid moves in older games leave the current game intact',
-    'tab==="games" && session.moves[0].promotion==="q" && $("lichessResults").textContent.includes("Illegal move")',
-  );
   await js('$("gameFilter").value="spassky 1972";$("gameFilter").dispatchEvent(new Event("input"))');
   await check(
-    'filter loaded results across sources locally',
-    'requests.length===7 && document.querySelectorAll("#searchResults article").length===1',
+    'filter loaded results locally',
+    'requests.length===1 && document.querySelectorAll("#searchResults article").length===1',
   );
   await js('document.querySelector("#historicalResults article button").click()');
   await check(
@@ -267,6 +317,38 @@ async function testGameSearch() {
     'keep filter when returning to search results',
     '$("gameFilter").value==="spassky 1972" && document.querySelectorAll("#historicalResults article button")[1].disabled',
   );
+  await click('useLichess');
+  await until('!$("lichessName").disabled && $("historicalName").disabled');
+  await check(
+    'opening a different database closes the previous one',
+    `
+    document.querySelectorAll(".database-choice[open]").length===1 && !$("historicalResults") &&
+    $("twicFile").disabled && $("chesscomName").disabled && !$("historicalName").checkVisibility()`,
+  );
+  await change('lichessName', 'Alice');
+  await click('searchGames');
+  await until('$("lichessResults").textContent.includes("of 20 games")');
+  await js('document.querySelector("#lichessResults .result-pages button:last-child").click()');
+  await until('$("lichessResults").textContent.includes("Older")');
+  await js('document.querySelector("#lichessResults article button").click()');
+  await check(
+    'invalid moves in older games leave the current game intact',
+    'tab==="games" && session.moves[0].promotion==="q" && $("lichessResults").textContent.includes("Illegal move")',
+  );
+  await click('useChesscom');
+  await until('!$("chesscomName").disabled');
+  await change('chesscomName', 'Bob');
+  await click('searchGames');
+  await until('$("chesscomResults").textContent.includes("Rival02")');
+  await check(
+    'search one source, newest month first',
+    'requests.length===5 && !$("lichessResults") && document.querySelectorAll("#searchResults article").length===1',
+  );
+  await shot('search');
+  await js(
+    'const monthInput = $("chesscomResults").querySelector("select"); monthInput.value="2024/01";monthInput.dispatchEvent(new Event("change"))',
+  );
+  await until('$("chesscomResults").textContent.includes("Rival01")');
   await js('$("gameFilters").open=true');
   await click('usePlayBoard');
   await check('copy the play board', '$("positionFen").value===session.game.fen()');
@@ -276,11 +358,11 @@ async function testGameSearch() {
   await change('playerSide', 'w');
   await click('searchGames');
   await until(
-    'document.querySelectorAll("#searchResults article").length===11 && !$("searchResults").textContent.includes("Searching positions")',
+    'document.querySelectorAll("#chesscomResults article").length===1 && !$("searchResults").textContent.includes("Searching positions")',
   );
   await js('document.querySelector("#chesscomResults article button").click()');
   await check(
-    'search all three online batches and review the matched board',
+    'search a Chess.com month and review the matched board',
     'tab==="review" && review.index===1 && review.game.get("e4").type==="p"',
   );
   await tab('games');
@@ -290,27 +372,44 @@ async function testGameSearch() {
     'copy the review position independently',
     '$("positionFen").value===review.game.fen() && $("positionFen").value!==session.game.fen()',
   );
+  for (const [panel, source] of [
+    ['useHistorical', 'historical'],
+    ['useLichess', 'lichess'],
+  ]) {
+    await click(panel);
+    await until('!$("' + source + 'Name").disabled');
+    await check(
+      'filters stay available when changing the database',
+      '$("gameFilters").open && $("positionFen").value===review.game.fen()',
+    );
+    await click('searchGames');
+    await until('document.querySelectorAll("#' + source + 'Results article").length===5');
+  }
   await click('clearFilters');
   await js('$("gameFilters").open=false');
-  await click('useHistorical');
   await change('lichessName', 'pending');
   await click('searchGames');
+  await click('useChesscom');
+  await until('pendingRequest.aborted && !$("lichessResults")');
+  await click('useLichess');
+  await until('!$("lichessName").disabled');
   await change('lichessName', 'absent');
   await click('searchGames');
-  await until('$("lichessResults").querySelector("a") && $("chesscomResults").querySelector("article")');
+  await until('$("lichessResults").querySelector("a")');
   await check(
-    'cancel stale requests and isolate failed sources',
-    'pendingRequest.aborted && !$("historicalResults") && $("lichessResults").querySelector("a").href.endsWith("/absent/all")',
+    'cancel stale requests on switch and show a source-specific failure',
+    'pendingRequest.aborted && !$("chesscomResults") && $("lichessResults").querySelector("a").href.endsWith("/absent/all")',
   );
   await size(320, 730);
-  await check('multi-source results fit a narrow phone', 'document.documentElement.scrollWidth<=innerWidth');
+  await check('database panels fit a narrow phone', 'document.documentElement.scrollWidth<=innerWidth');
   await size(1280, 850);
   await js('window.fetch=window.realFetch;void 0');
 }
 async function testTwic() {
   const file = path.join(dir, 'fixture.qkdb');
   execFileSync('python3', ['tests/twic.py', file]);
-  for (const id of ['useLichess', 'useChesscom', 'useTwic']) await click(id);
+  await click('useTwic');
+  await until('!$("twicFile").disabled');
   const { root } = await send('DOM.getDocument');
   const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#twicFile' });
   await send('DOM.setFileInputFiles', { nodeId, files: [file] });
@@ -338,6 +437,19 @@ async function testTwic() {
   await check(
     'seek a PGN beyond the first compressed block',
     'review.source.id==="twic-920-65" && new Map(review.source.tags).get("Round")==="65" && review.source.moves.length===3 && session.moves[0].promotion==="q"',
+  );
+  await check(
+    'an odd last move stays in the White column',
+    `
+    document.querySelectorAll(".review-row").length===2 &&
+    document.querySelectorAll(".review-row")[1].querySelectorAll(".review-move").length===1 &&
+    review.moveButtons[2].offsetLeft===review.moveButtons[0].offsetLeft &&
+    review.moveButtons[2].querySelector("strong").textContent==="Nf3"`,
+  );
+  await js('document.querySelector(".review-final").click()');
+  await check(
+    'the final position remains selectable',
+    'review.index===3 && document.querySelector(".review-final").getAttribute("aria-current")==="step"',
   );
   await tab('games');
   await js('document.querySelectorAll("#twicResults article button")[1].click()');
@@ -495,6 +607,33 @@ try {
     'review.report?.rows[3].grade==="Best" && review.report.rows[2].grade==="Blunder"',
   );
   await check('graph and evaluation bar', 'document.querySelector("#evalGraph svg") && !$("evalBar").hidden');
+  await check(
+    'two numbered review rows with four graded moves',
+    `
+    document.querySelectorAll("#review-list .review-row").length===2 &&
+    document.querySelectorAll("#review-list .classification").length===4 &&
+    [...document.querySelectorAll("#review-list .review-row")].every(row=>
+      row.children[1].offsetTop === row.children[2].offsetTop && row.children[1].offsetLeft < row.children[2].offsetLeft)`,
+  );
+  await js('document.querySelector(".review-row .review-move:last-child").click()');
+  await check(
+    'select Black independently',
+    'review.index===1 && review.game.turn()==="b" && document.querySelector(".review-move.current strong").textContent==="e5"',
+  );
+  await click('reviewNext');
+  await check(
+    'step across a review row',
+    'review.index===2 && document.querySelector(".review-move.current strong").textContent==="g4"',
+  );
+  await size(320, 730);
+  await js('$("review-list").scrollIntoView({block:"center"})');
+  await check(
+    'paired analysis fits a phone',
+    '$("review-list").scrollWidth <= $("review-list").clientWidth && review.moveButtons[2].offsetTop===review.moveButtons[3].offsetTop',
+  );
+  await shot('paired-review');
+  await size(1280, 850);
+  await js('window.scrollTo(0,0);review.select(review.mistakes[0] ?? 0)');
   await shot('review');
   await check('positions saved as exercises', 'Library.list("drills").length>0');
   await click('retryMove');
@@ -527,8 +666,16 @@ try {
     'custom review',
     'review.positions[0].fen===session.startFen && review.report.rows[0].best==="f7f1" && review.report.rows[0].grade==="Best"',
   );
+  await check(
+    'Black starts in the right column on move 29',
+    `
+    document.querySelector(".review-number").textContent==="29." &&
+    document.querySelector(".review-row").children[1].classList.contains("review-skip") &&
+    document.querySelector(".review-row").children[2].querySelector("strong").textContent==="Qf1#"`,
+  );
   await tab('play');
   await click('newGame');
+  await testCustomClock();
   await change('timeControl', '180+2');
   await moves('e2', 'e4', 'e7', 'e5');
   await js('session.clock.since-=184000;tick()');
