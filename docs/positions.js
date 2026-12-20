@@ -32,6 +32,28 @@ const PositionSearch = (() => {
       low: Number((h >> 8n) & 255n),
     };
   }
+  // The TWIC move column uses the same square numbering as the position index.
+  // Build the legal SAN names once for the selected board, including checks,
+  // castling, promotions and disambiguation between identical pieces.
+  function moveTable(target) {
+    const board = target ? new Chess(target + ' 0 1') : new Chess();
+    const names = new Map(),
+      codes = new Map();
+    const square = (s) => (s[1] - 1) * 8 + s.charCodeAt(0) - 97;
+    const clean = (san) => san.replace(/[+#!?]+$/, '').replace('=', '');
+    for (const move of board.moves({ verbose: true })) {
+      const promotion = move.promotion ? 'nbrq'.indexOf(move.promotion) + 1 : 0;
+      const code = (promotion << 12) | (square(move.from) << 6) | square(move.to);
+      names.set(code, move.san);
+      codes.set(clean(move.san), code);
+    }
+    return {
+      names,
+      turn: board.turn(),
+      // Zero means the score ended here. A negative code means unusable notation.
+      code: (word) => (word ? (codes.get(clean(word)) ?? -1) : 0),
+    };
+  }
   function find(start, moves, target) {
     const board = start === Rules.start ? new Chess() : Rules.position(start);
     if (key(board) === target) return 0;
@@ -69,5 +91,5 @@ const PositionSearch = (() => {
     }
     return true;
   }
-  return { key, parse, fingerprint, find, accepts };
+  return { key, parse, fingerprint, moveTable, find, accepts };
 })();

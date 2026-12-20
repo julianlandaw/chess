@@ -39,9 +39,13 @@ Account searches send the username to the selected site. Historical searches dow
 
 ### Read the game summary
 
-The summary above the games updates as you filter. It covers all matching pages. The bar shows White wins, draws and Black wins. When the searched player’s side is known, you also see wins, draws and losses from that player’s perspective across both colors. A score counts a win as one point and a draw as half a point. Percentages exclude games with no recorded result. Each side’s average uses only the ratings available for that side.
+The summary above the games updates as you filter. It covers all matching pages. The bar shows White wins, draws and Black wins. When the searched player’s side is known, you also see wins, draws and losses from that player’s perspective across both colors. A score counts a win as one point and a draw as half a point. Result percentages exclude games with no recorded result. Each side’s average uses only the ratings available for that side.
 
 TWIC counts matches across the entire selected archive or issue in the background. Totals marked **so far** are still being calculated. Loading more TWIC matches leaves the completed summary unchanged. For online sources the summary covers the loaded Lichess batches, the selected Chess.com month or the chosen historical collection.
+
+**Next moves** ranks the moves played from the searched position. Leave the position blank to see White’s opening moves. For each move, the table shows the game count, its share of all filtered games, White wins, draws and Black wins. For example, after `1.e4` you can compare how often Black played `c5` or `e5` and how those games finished.
+
+Each game contributes once, using the first time the position occurred. Games that end at that position and games with no usable move are counted separately. They still count toward the total used for **Share**. Games without a recorded result contribute to move counts only.
 
 ### Search by position, rating or color
 
@@ -73,16 +77,16 @@ Run this from the repository root with Python 3.10 or later and a C++17 compiler
 python3 tools/update_twic.py
 ```
 
-The first run downloads the weekly ZIPs from issue 920 through the latest issue. Issues 920–1675 use about 9 GiB locally, including a 4.0 GB portable database. Allow extra space for a temporary copy during updates. Later runs skip existing ZIPs, update changed issues in SQLite, reuse unchanged position indexes and rebuild the portable file when necessary. Re-run after an interrupted download. To stop at a specific issue, add `--last 1675`. Already indexed issues are retained.
+The first run downloads the weekly ZIPs from issue 920 through the latest issue. Issues 920–1675 use about 10 GiB locally, including a 4.64 GB portable database. Allow extra space for a temporary copy during updates. Later runs skip existing ZIPs, update changed issues in SQLite, reuse unchanged position indexes and rebuild the portable file when necessary. Re-run after an interrupted download. To stop at a specific issue, add `--last 1675`. Already indexed issues are retained.
 
 | Local file | Contents |
 | --- | --- |
 | `twic-data/zips/` | Original PGN ZIPs, checked before each new file is installed |
 | `twic-data/twic.sqlite3` | Issue counts, player and game metadata with indexes for both colors, and compressed PGN blocks |
 | `twic-data/positions-index/` | Reusable position indexes in groups of 64 issues and the compiled indexer |
-| `twic-data/twic.qkdb` | Portable database containing a player directory, positions, ratings, summaries by player and issue, and compressed PGN blocks |
+| `twic-data/twic.qkdb` | Portable database containing a player directory, positions, next moves, ratings, summaries by player and issue, and compressed PGN blocks |
 
-To rebuild the browser copy from SQLite without downloading anything, run `python3 tools/export_twic.py`. Only the `.qkdb` file is needed to search on another device.
+To add next moves to an older database, run `python3 tools/export_twic.py` from the repository root. It rebuilds the browser copy from SQLite without downloading anything. Reopen the updated `twic-data/twic.qkdb` in Games. Copy just this file to any other device you use for searches.
 
 The indexer uses [chess-library v0.9.12](https://github.com/Disservin/chess-library/tree/e6ef6b7a54a38534864f4cdafe8354162cd3e23e). Its MIT license is included in [the bundled header](tools/vendor/chess.hpp).
 

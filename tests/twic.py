@@ -48,7 +48,12 @@ def build(output):
                 pgn = pgn.replace('e4 e5', 'd4 d5').replace('2395', '1900')
                 if i < 5:
                     pgn = (pgn.replace('Quiet Knight Open', 'Spring Finals').replace('1-0', '1/2-1/2')
-                           .replace('2280', '2000').replace('1900', '?'))
+                           .replace('2280', '2000').replace('1900', '?').replace('d5', 'Nf6'))
+                    if i == 0:
+                        pgn = pgn.replace(' Nf6 2. Nf3', '')
+                    if i == 1:
+                        # Revisit the board after d4 and play a different reply.
+                        pgn = pgn.replace('2. Nf3', '2. Nf3 Ng8 3. Ng1 d5')
                 scores.append(pgn)
             z.writestr('c.pgn', '\n\n'.join(scores))
         assert index_issue(db, 921, zip_path) == 505

@@ -19,7 +19,7 @@ onmessage = async ({ data: { file, player, issue, filters, query, batchSize } })
         const text = archive.entry(row).search;
         if (!query.every((word) => text.includes(word))) continue;
       }
-      stats.add(row[6], row[8], row[9], row[10]);
+      stats.add(row[6], row[8], row[9], row[10], row[11]);
       if (stats.total <= batchSize) first.push(row);
       else {
         if (used === keys.length) {

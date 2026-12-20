@@ -54,6 +54,37 @@ test('missing outcomes, color and ratings do not count as losses or zero ratings
   assert.equal(GameStats.record(summary.player).count, 0);
   assert.equal(GameStats.record(summary.color).score, '0.0%');
 });
+test('next moves count games even when a result is missing', () => {
+  const summary = new GameStats([
+    { result: '1-0', nextMove: 796 },
+    { result: '0-1', nextMove: 796 },
+    { result: '*', nextMove: 796 },
+    { result: Rules.draw, nextMove: 731 },
+    { result: Rules.draw, nextMove: 0 },
+  ]);
+  assert.deepEqual(summary.moves.get(796), { total: 3, white: 1, draws: 0, black: 1 });
+  assert.deepEqual(summary.moves.get(731), { total: 1, white: 0, draws: 1, black: 0 });
+  assert.equal(summary.moves.get(0).total, 1);
+  assert.equal(GameStats.moveShare(0.002), '<0.1%');
+  assert.equal(GameStats.moveShare(99.998), '>99.9%');
+  assert.equal(GameStats.moveShare(100), '100.0%');
+});
+test('legal SAN and indexed moves agree for openings, castling, promotions and en passant', () => {
+  const { moveTable } = PositionSearch;
+  const start = moveTable('');
+  assert.equal(start.names.size, 20);
+  assert.equal(start.code('e4!?'), 796);
+  assert.equal(start.code(), 0);
+  assert.equal(start.code('e5'), -1);
+  const castles = moveTable('4k3/8/8/8/8/8/8/R3K2R w KQ -');
+  assert.equal(castles.names.get(4 * 64 + 6), 'O-O');
+  assert.equal(castles.names.get(4 * 64 + 2), 'O-O-O');
+  const promo = moveTable('5k2/P7/8/8/8/8/8/4K3 w - -');
+  assert.equal(promo.names.get(4096 + 48 * 64 + 56), 'a8=N');
+  assert.equal(promo.names.get(4 * 4096 + 48 * 64 + 56), 'a8=Q+');
+  assert.equal(promo.code('a8Q'), promo.code('a8=Q+'));
+  assert.equal(moveTable('4k3/8/8/3pP3/8/8/8/4K3 w - d6').names.get(36 * 64 + 43), 'exd6');
+});
 test('position search matches transpositions and the first occurrence regardless of counters', () => {
   const { parse, find } = PositionSearch;
   const { game, moves } = Rules.parse('1. d4 Nf6 2. Nf3 d5');

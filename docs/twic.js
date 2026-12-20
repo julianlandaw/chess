@@ -128,8 +128,8 @@ class TwicArchive {
     );
   }
 
-  // Each group has a directory of 65,536 buckets followed by 8-byte postings
-  // ordered by game ID. Read just the selected bucket, newest games first.
+  // Each group stores 65,536 bucket offsets, 8-byte postings in game ID order
+  // and (in newer files) a 2-byte next move per posting. Read one bucket.
   async *positionRows(input, issue, filters, signal) {
     const { stride, weeks, positions } = this.index;
     const { bucket, high, low } = PositionSearch.fingerprint(filters.position);
@@ -153,23 +153,28 @@ class TwicArchive {
       if (first === last) continue;
       const data = offset + 65537 * 4;
       const records = new DataView(await this.file.slice(data + first * 8, data + last * 8).arrayBuffer());
+      const moves = this.index.nextMoves?.[base];
+      const next =
+        moves === undefined
+          ? null
+          : new DataView(await this.file.slice(moves + first * 2, moves + last * 2).arrayBuffer());
       let current, rows;
-      for (let i = records.byteLength - 8; i >= 0; i -= 8) {
+      for (let index = last - first - 1; index >= 0; index--) {
+        const i = index * 8;
         if (records.getUint32(i + 4, true) !== high || records.getUint8(i + 3) !== low) continue;
         const key = base * stride + (records.getUint32(i, true) & 0xffffff);
         const week = Math.floor(key / stride);
         if (issue && issue !== week) continue;
-        if (playerGames) {
-          if (playerGames.has(key)) yield playerGames.get(key);
-          continue;
-        }
-        if (week !== current) {
+        if (!playerGames && week !== current) {
           signal.throwIfAborted();
           rows = await this.page(weeks[week][1]);
           current = week;
         }
-        const row = rows[key % stride];
-        if (this.accepts(row, filters)) yield row;
+        const row = playerGames ? playerGames.get(key) : rows[key % stride];
+        if (!row || (!playerGames && !this.accepts(row, filters))) continue;
+        // Replace the opening move with the continuation at this exact position.
+        row[11] = next?.getUint16(index * 2, true);
+        yield row;
       }
     }
   }
@@ -190,7 +195,7 @@ class TwicArchive {
     return rows;
   }
 
-  entry([key, white, black, event, date, round, result, eco, whiteElo, blackElo, side]) {
+  entry([key, white, black, event, date, round, result, eco, whiteElo, blackElo, side, nextMove]) {
     const issue = Math.floor(key / this.index.stride);
     const number = key % this.index.stride;
     const name = white + ' vs ' + black;
@@ -203,6 +208,7 @@ class TwicArchive {
       whiteElo,
       blackElo,
       side,
+      nextMove,
       name,
       result,
       details,

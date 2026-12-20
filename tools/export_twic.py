@@ -6,14 +6,14 @@ import gzip
 from itertools import groupby
 import json
 import re
-import shutil
 import sqlite3
 import struct
+import sys
 import unicodedata
 
 from fetch_twic import DATA
 from index_twic import BLOCK, STRIDE
-from build_positions import build as build_positions
+from build_positions import GROUP, build as build_positions
 
 # The browser can filter a player's entire career without opening any scores.
 # These fields are also used for browsing a whole week, in the original game order.
@@ -34,15 +34,42 @@ def name_prefix(name):
     return ''.join(c for c in text if c.isalnum())[:2]
 
 
+def read_openings(db, indexes):
+    """The local index ends with one opening code per score, in game ID order."""
+    openings, sizes = {}, {}
+    for base, path in indexes.items():
+        with path.open('rb') as source:
+            source.seek(65536 * 4)
+            count, = struct.unpack('<I', source.read(4))
+            moves = 65537 * 4 + count * 8
+            end = moves + count * 2
+            sizes[base] = (moves, end)
+            source.seek(end)
+            for issue, games in db.execute(
+                'SELECT number,games FROM issues WHERE number>=? AND number<? ORDER BY number',
+                (base, base + GROUP),
+            ):
+                codes = array('H')
+                codes.fromfile(source, games)
+                if sys.byteorder != 'little':
+                    codes.byteswap()
+                openings[issue] = codes
+            if source.read(1):
+                raise ValueError(f'Unexpected opening data in {path}')
+    return openings, sizes
+
+
 def export(db, output, position_folder):
     # Each score block is independently compressed. A browser reads one block
     # with File.slice() when the user reviews, saves or downloads a game.
     weeks, ratings = {}, {}
+    indexes = build_positions(db, position_folder)
+    openings, sizes = read_openings(db, indexes)
 
-    def rated(row):
+    def rated(row, side=None):
         issue, index = divmod(row[0], STRIDE)
         table = ratings[issue]
-        return (*row, table[index * 2], table[index * 2 + 1])
+        return (*row, table[index * 2], table[index * 2 + 1], side, openings[issue][index])
 
     for number, count in db.execute('SELECT number, games FROM issues ORDER BY number'):
         base = number * STRIDE
@@ -84,7 +111,7 @@ def export(db, output, position_folder):
         games = []
         for row in group:
             aliases[row[1]] += 1
-            games.append((*rated(row[3:]), row[2]))
+            games.append(rated(row[3:], row[2]))
         names = [name for name, _ in aliases.most_common()]
         fide = '' if key.startswith('~') else key
         record = [fide, names, len(games), write_page(output, games)]
@@ -95,14 +122,21 @@ def export(db, output, position_folder):
             directory[prefix].append(record)
         players += 1
     buckets = {prefix: write_page(output, records) for prefix, records in directory.items()}
-    positions = {}
-    for base, path in build_positions(db, position_folder).items():
+    positions, next_moves = {}, {}
+    for base, path in indexes.items():
         positions[base] = output.tell()
+        moves, remaining = sizes[base]
+        next_moves[base] = output.tell() + moves
         with path.open('rb') as source:
-            shutil.copyfileobj(source, output, length=1024 * 1024)
+            while remaining:
+                block = source.read(min(remaining, 1024 * 1024))
+                if not block:
+                    raise ValueError(f'Truncated index in {path}')
+                output.write(block)
+                remaining -= len(block)
     # Last 12 bytes identify this format and locate its small top-level index.
     _, size = write_page(output, dict(weeks=weeks, players=players, buckets=buckets, positions=positions,
-                                      stride=STRIDE, block=BLOCK))
+                                      nextMoves=next_moves, stride=STRIDE, block=BLOCK))
     output.write(struct.pack('<I8s', size, b'QKTWIC01'))
     print(f'{players:,} player records. {output.tell():,} bytes.', flush=True)
 

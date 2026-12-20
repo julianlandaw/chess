@@ -7,6 +7,7 @@
 
 using namespace chess;
 using std::string_view;
+using std::uint16_t;
 using std::uint64_t;
 
 // Keep this FNV-1a board fingerprint in sync with docs/positions.js.
@@ -21,7 +22,22 @@ uint64_t position(const Board& board) {
     return h >> 8;
 }
 
-bool replay(string_view pgn, std::vector<uint64_t>& keys) {
+// From/to squares use a1=0. Promotion codes are 1=N, 2=B, 3=R, 4=Q.
+// Zero is reserved for a position at the end of the score.
+uint16_t encode(const Move& move) {
+    const int from = move.from().index();
+    int to = move.to().index();
+    if (move.typeOf() == Move::CASTLING) to = from + (to > from ? 2 : -2);
+    const int promotion = move.typeOf() == Move::PROMOTION ? int(move.promotionType()) : 0;
+    return (promotion << 12) | (from << 6) | to;
+}
+
+struct Entry {
+    uint64_t key;
+    uint16_t next;
+};
+
+bool replay(string_view pgn, std::vector<Entry>& keys, uint16_t& opening) {
     auto split = pgn.find("\n\n");
     if (split == string_view::npos) return false;
     auto tags = pgn.substr(0, split);
@@ -33,7 +49,8 @@ bool replay(string_view pgn, std::vector<uint64_t>& keys) {
 
     int depth = 0;
     keys.clear();
-    keys.push_back(position(board));
+    keys.push_back({position(board), 0});
+    static const uint64_t start = position(Board());
     auto text = pgn.substr(split + 2);
     while (!text.empty()) {
         const char c = text.front();
@@ -57,8 +74,10 @@ bool replay(string_view pgn, std::vector<uint64_t>& keys) {
         if (token == "1-0" || token == "0-1" || token == "1/2-1/2" || token == "*") break;
         const auto move = uci::parseSan(board, token);
         if (move == Move::NO_MOVE) return false;
+        keys.back().next = encode(move);
+        if (keys.size() == 1 && keys.front().key == start) opening = keys.back().next;
         board.makeMove<true>(move);
-        keys.push_back(position(board));
+        keys.push_back({position(board), 0});
     }
     return keys.size() > 1;
 }
@@ -67,30 +86,35 @@ int main() {
     std::ios_base::sync_with_stdio(false);
     std::cin.tie(nullptr);
     std::vector<std::vector<uint64_t>> buckets(65536);
+    std::vector<std::vector<uint16_t>> moves(65536);
+    std::vector<uint16_t> openings;
     std::string record;
-    std::vector<uint64_t> keys;
+    std::vector<Entry> keys;
     unsigned games = 0, variants = 0, skipped = 0;
     while (std::getline(std::cin, record, '\0')) {
         auto id = std::stoul(record);
         if (id >= (1 << 24)) return 2;
         string_view pgn(record);
         pgn.remove_prefix(pgn.find('\n') + 1);
+        openings.push_back(0);
         if (pgn.find("[Variant \"Chess960\"]") != string_view::npos) {
             ++variants;
             continue;
         }
         try {
-            if (!replay(pgn, keys)) { ++skipped; continue; }
+            if (!replay(pgn, keys, openings.back())) { ++skipped; continue; }
         } catch (const std::exception&) {
             ++skipped;
             continue;
         }
         ++games;
-        std::sort(keys.begin(), keys.end());
-        auto end = std::unique(keys.begin(), keys.end());
-        for (auto it = keys.begin(); it != end; ++it) {
+        // A repeated position counts once, with its earliest continuation.
+        std::stable_sort(keys.begin(), keys.end(), [](auto a, auto b) { return a.key < b.key; });
+        for (auto it = keys.begin(); it != keys.end(); ++it) {
+            if (it != keys.begin() && (it - 1)->key == it->key) continue;
             // 16 bits select a bucket. Each posting holds 40 more bits and a local game ID.
-            buckets[*it >> 40].push_back((*it << 24) | id);
+            buckets[it->key >> 40].push_back((it->key << 24) | id);
+            moves[it->key >> 40].push_back(it->next);
         }
     }
     auto write = [](uint64_t v, unsigned size) {
@@ -103,6 +127,10 @@ int main() {
         write(offset, 4);
     }
     for (const auto& bucket : buckets) for (auto v : bucket) write(v, 8);
+    // Parallel columns keep posting offsets usable by older readers. The
+    // exporter copies the opening codes into week and player metadata.
+    for (const auto& bucket : moves) for (auto v : bucket) write(v, 2);
+    for (auto v : openings) write(v, 2);
     std::cerr << games << " games, " << offset << " positions, " << variants
               << " Chess960, " << skipped << " unplayable\n";
     return std::cout && std::cin.eof() ? 0 : 1;

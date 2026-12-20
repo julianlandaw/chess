@@ -273,6 +273,13 @@ function mockArchives() {
     throw Error('Unexpected archive request ' + url);
   };
 }
+async function checkNextMoves(label, expected) {
+  const rows = await js(
+    '[...document.querySelectorAll(".next-moves tbody tr")].map(row=>[...row.cells].map(cell=>cell.textContent))',
+  );
+  assert.deepEqual(rows, expected, label);
+  console.log('PASS', label);
+}
 async function testGameSearch() {
   await js('(' + mockArchives.toString() + ')()');
   await check(
@@ -299,11 +306,13 @@ async function testGameSearch() {
     'a second page still summarizes all six games',
     'document.querySelector(".stats-total").textContent==="6 games" && document.querySelector(".player-record strong").textContent==="6"',
   );
+  await checkNextMoves('historical first moves include every page', [['e4', '6', '100.0%', '6', '0', '0']]);
   await js('$("gameFilter").value="spassky 1972";$("gameFilter").dispatchEvent(new Event("input"))');
   await check(
     'filter loaded results locally',
     'requests.length===1 && document.querySelectorAll("#searchResults article").length===1 && document.querySelector(".stats-total").textContent==="1 game"',
   );
+  await checkNextMoves('text filters update move counts', [['e4', '1', '100.0%', '1', '0', '0']]);
   await js('document.querySelector("#historicalResults article button").click()');
   await check(
     'review a historical game from move one without replacing or saving',
@@ -342,6 +351,11 @@ async function testGameSearch() {
     'older games extend the summary',
     'document.querySelector(".stats-total").textContent==="21 games"',
   );
+  await checkNextMoves('illegal openings stay in the denominator', [['e4', '20', '95.2%', '20', '0', '0']]);
+  await check(
+    'unusable opening counted separately',
+    'document.querySelector(".move-missing").textContent.includes("1 game.")',
+  );
   await js('document.querySelector("#lichessResults article button").click()');
   await check(
     'invalid moves in older games leave the current game intact',
@@ -372,6 +386,7 @@ async function testGameSearch() {
   await until(
     'document.querySelectorAll("#chesscomResults article").length===1 && !$("searchResults").textContent.includes("Searching positions")',
   );
+  await checkNextMoves('Chess.com replies after e4', [['e5', '1', '100.0%', '1', '0', '0']]);
   await js('document.querySelector("#chesscomResults article button").click()');
   await check(
     'search a Chess.com month and review the matched board',
@@ -396,6 +411,11 @@ async function testGameSearch() {
     );
     await click('searchGames');
     await until('document.querySelectorAll("#' + source + 'Results article").length===5');
+    const games = source === 'historical' ? '6' : '20';
+    await until('!$("searchResults").textContent.includes("so far")');
+    await checkNextMoves(source + ' replies from the review board', [
+      ['e5', games, '100.0%', games, '0', '0'],
+    ]);
   }
   await click('clearFilters');
   await js('$("gameFilters").open=false');
@@ -430,11 +450,17 @@ async function testTwic() {
   await click('searchGames');
   await until('$("twicResults").querySelector("article")');
   await check('default to the latest week', '$("twicResults").textContent.includes("TWIC 1675")');
+  await checkNextMoves('weekly first moves', [['e4', '1', '100.0%', '1', '0', '0']]);
   await js('$("twicName").value="cafe";$("twicName").dispatchEvent(new Event("input"))');
   await until('$("twicPlayers").options.length===1');
   await check('suggest players by surname and ID', '$("twicPlayers").options[0].value.includes("12345")');
   await click('searchGames');
   await until('$("twicResults").textContent.includes("of 66 games")');
+  await checkNextMoves('starting position skips Chess960', [['e4', '65', '98.5%', '65', '0', '0']]);
+  await check(
+    'identify the starting board and missing opening',
+    'document.querySelector(".next-moves summary").textContent.includes("Starting position") && document.querySelector(".move-missing").textContent.includes("1 game.")',
+  );
   await check(
     'show player results separately from White and Black wins',
     `
@@ -514,6 +540,9 @@ async function testTwic() {
   await change('positionFen', 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 4 20');
   await click('searchGames');
   await until('$("twicResults").textContent.includes("of 65 games")');
+  await checkNextMoves('all weeks use the move after the selected board', [
+    ['Nf3', '65', '100.0%', '65', '0', '0'],
+  ]);
   await check(
     'show the submitted position',
     '$("searchSummary").querySelectorAll("svg").length===32 && $("searchSummary").textContent.includes("White to move")',
@@ -529,6 +558,9 @@ async function testTwic() {
   await change('gameOutcome', '1-0');
   await click('searchGames');
   await until('$("twicResults").textContent.includes("of 1 game")');
+  await checkNextMoves('player and color filters narrow the continuation', [
+    ['Nf3', '1', '100.0%', '1', '0', '0'],
+  ]);
   await check(
     'filter by position, player, color, result and both ratings',
     '$("twicResults").textContent.includes("Black 2395") && $("twicResults").textContent.includes("Cafe,Alice")',
@@ -557,6 +589,14 @@ async function testTwic() {
   await shot('filters');
   await click('clearFilters');
   await change('twicName', '');
+  await change('positionFen', 'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 65 games")');
+  await check(
+    'when all games end here, show only the count',
+    '!document.querySelector(".next-moves table") && document.querySelector(".move-ended").textContent==="65 games ended here."',
+  );
+  await click('clearFilters');
   await change('whiteMin', '2000');
   await change('whiteMax', '2280');
   await change('blackMax', '1900');
@@ -566,10 +606,27 @@ async function testTwic() {
     'a rating filter excludes games missing that rating',
     'document.querySelector(".stats-total").textContent==="500 games"',
   );
+  await checkNextMoves('rating-only opening counts', [['d4', '500', '100.0%', '500', '0', '0']]);
   await click('clearFilters');
+  await change('positionFen', await js('Rules.start'));
+  await click('searchGames');
+  await until('document.querySelector(".stats-total")?.textContent==="570 games"');
+  await checkNextMoves('an explicit starting board counts first moves across every indexed issue', [
+    ['d4', '505', '88.6%', '500', '5', '0'],
+    ['e4', '65', '11.4%', '65', '0', '0'],
+  ]);
   await change('positionFen', 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -');
   await click('searchGames');
   await until('$("twicResults").textContent.includes("of 500 loaded games")');
+  const replies = [
+    ['d5', '500', '99.0%', '500', '0', '0'],
+    ['Nf6', '4', '0.8%', '0', '4', '0'],
+  ];
+  await checkNextMoves('count the first reply per game, including replies beyond the first 500', replies);
+  await check(
+    'count games without a reply',
+    'document.querySelector(".move-ended").textContent==="1 game ended here."',
+  );
   await check(
     'all matches contribute even when only the first 500 have loaded',
     `
@@ -587,6 +644,7 @@ async function testTwic() {
   await shot('game-summary');
   await js('document.querySelector("#twicResults .result-pages button:last-child").click()');
   await until('$("twicResults").textContent.includes("501–505 of 505 games")');
+  await checkNextMoves('loading more matches preserves the breakdown', replies);
   await check(
     'loading the next batch does not count it twice',
     'document.querySelector(".stats-total").textContent==="505 games" && $("twicResults").textContent.includes("Spring Finals")',
@@ -597,6 +655,9 @@ async function testTwic() {
     'for(const text of ["Rook","Spring Finals"]) { $("gameFilter").value=text; $("gameFilter").dispatchEvent(new Event("input")); }',
   );
   await until('document.querySelector(".stats-total")?.textContent==="5 games"');
+  await checkNextMoves('text filters include distant replies and games ending here', [
+    ['Nf6', '4', '80.0%', '0', '4', '0'],
+  ]);
   await check(
     'text search finds draws outside the loaded batch',
     'document.querySelector(".color-record .stats-cell:nth-child(2) .stats-pct").textContent==="100.0%" && document.querySelector(".stats-ratings div:last-child strong").textContent==="—"',

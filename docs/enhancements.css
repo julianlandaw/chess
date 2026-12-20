@@ -947,6 +947,104 @@ body[data-tab='games'] .board-column {
     font-size: 13px;
   }
 }
+.next-moves {
+  min-width: 0;
+  container-type: inline-size;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.next-moves summary {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.next-moves small {
+  display: block;
+  margin-top: 8px;
+}
+.move-breakdown {
+  margin-top: 8px;
+  max-height: 212px;
+  overflow: auto;
+  scrollbar-color: #63715d transparent;
+  scrollbar-width: thin;
+}
+.move-breakdown table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: right;
+}
+.move-breakdown th,
+.move-breakdown td {
+  padding: 7px 6px;
+}
+.move-breakdown thead th {
+  position: sticky;
+  top: 0;
+  background: #242b22;
+  color: #ced4c9;
+  font-size: 11px;
+  font-weight: 600;
+}
+.move-breakdown tr > :first-child {
+  text-align: left;
+}
+.move-breakdown tbody th {
+  color: var(--accent);
+  font-size: 13px;
+}
+.move-breakdown tbody tr:nth-child(even) {
+  background: #ffffff05;
+}
+.move-breakdown td:nth-child(3) {
+  color: var(--ink);
+  background: linear-gradient(to right, #849f7538 var(--share), transparent var(--share));
+}
+@container (max-width: 420px) {
+  .move-breakdown table,
+  .move-breakdown thead,
+  .move-breakdown tbody {
+    display: block;
+  }
+  .move-breakdown thead {
+    position: sticky;
+    top: 0;
+  }
+  .move-breakdown tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .move-breakdown th,
+  .move-breakdown td {
+    padding: 4px 3px;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .move-breakdown tr > :nth-child(4) {
+    text-align: left;
+  }
+  .move-breakdown tr > :nth-child(n + 4) {
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .move-breakdown tbody tr > :nth-child(n + 4)::before {
+    content: '';
+    display: inline-block;
+    margin-right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    outline: 1px solid #64705f;
+    background: #f6f0e1;
+  }
+  .move-breakdown tbody tr > :nth-child(5)::before {
+    background: #859f77;
+  }
+  .move-breakdown tbody tr > :nth-child(6)::before {
+    background: #090c09;
+  }
+}
 .game-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto 62px;

@@ -70,6 +70,7 @@ class GameResults {
     this.archive = archive;
     this.issue = issue;
     this.filters = filters;
+    this.moveTable = PositionSearch.moveTable(filters.position);
     this.controller = new AbortController();
     this.games = [];
     this.page = 0;
@@ -94,10 +95,7 @@ class GameResults {
       game.side = GameDatabase.playerSide(game, this.player, this.source);
       return PositionSearch.accepts(game, this.filters);
     });
-    if (!this.filters.position || !candidates.length) {
-      this.games.push(...candidates);
-      return;
-    }
+    if (!candidates.length) return;
     const worker = new Worker('search-worker.js');
     let abort;
     try {
@@ -105,13 +103,20 @@ class GameResults {
         abort = () => reject(signal.reason);
         signal.addEventListener('abort', abort);
         worker.onmessage = ({ data }) => {
-          if (data.done) resolve();
-          else if (data.scanned) {
+          if (data.done) {
+            if (data.openings)
+              candidates.forEach((game, i) => {
+                game.nextMove = data.openings[i];
+                this.games.push(game);
+              });
+            resolve();
+          } else if (data.scanned) {
             if (data.scanned % 100 === 0) this.render();
             this.status.textContent = 'Checking positions · ' + data.scanned + ' of ' + candidates.length;
           } else {
             const match = candidates[data.i];
             match.matchPly = data.ply;
+            match.nextMove = data.nextMove;
             this.games.push(match);
             if (this.games.length <= 5) this.render();
           }
@@ -189,7 +194,14 @@ class GameResults {
 
   showStats(stats) {
     const partial = (this.loading || !!this.error) && !this.extraKeys;
-    renderGameStats(this.summary, stats, partial, this.source === 'lichess' && !!this.until);
+    renderGameStats(
+      this.summary,
+      stats,
+      partial,
+      this.source === 'lichess' && !!this.until,
+      this.moveTable,
+      this.filters.position,
+    );
   }
 
   async load(olderFrom = 0) {

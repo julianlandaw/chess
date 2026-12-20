@@ -7,11 +7,24 @@ class GameStats {
     this.player = { wins: 0, draws: 0, losses: 0 };
     this.white = { sum: 0, count: 0 };
     this.black = { sum: 0, count: 0 };
-    for (const game of games) this.add(game.result, game.whiteElo, game.blackElo, game.side);
+    this.moves = new Map();
+    for (const game of games) this.add(game.result, game.whiteElo, game.blackElo, game.side, game.nextMove);
   }
 
-  add(result, white, black, side) {
+  add(result, white, black, side, nextMove) {
     this.total++;
+    // A game can have a recorded continuation even when its result is unknown.
+    if (nextMove !== undefined) {
+      let move = this.moves.get(nextMove);
+      if (!move) {
+        move = { total: 0, white: 0, draws: 0, black: 0 };
+        this.moves.set(nextMove, move);
+      }
+      move.total++;
+      if (result === '1-0') move.white++;
+      else if (result === '0-1') move.black++;
+      else if (result === Rules.draw) move.draws++;
+    }
     if (Number.isFinite(white) && white > 0) {
       this.white.count++;
       this.white.sum += white;
@@ -41,10 +54,18 @@ class GameStats {
   static average({ sum, count }) {
     return count ? (sum / count).toFixed(1) : '—';
   }
+
+  static moveShare(percent) {
+    if (percent > 0 && percent < 0.1) return '<0.1%';
+    if (percent > 99.9 && percent < 100) return '>99.9%';
+    return percent.toFixed(1) + '%';
+  }
 }
 
 // The numeric labels carry the same information as the proportional bar.
-function renderGameStats(container, stats, partial, loaded) {
+function renderGameStats(container, stats, partial, loaded, moves, position) {
+  const previous = container.querySelector('.next-moves');
+  const scrollTop = previous?.querySelector('.move-breakdown')?.scrollTop || 0;
   container.replaceChildren();
   container.hidden = !stats.total;
   if (!stats.total) return;
@@ -94,7 +115,7 @@ function renderGameStats(container, stats, partial, loaded) {
         'small',
         '',
         (stats.total - byColor.count).toLocaleString() +
-          ' without a result. Percentages use completed games.',
+          ' without a result. Result percentages use completed games.',
       ),
     );
   if (byPlayer.count && byPlayer.count < byColor.count)
@@ -121,4 +142,85 @@ function renderGameStats(container, stats, partial, loaded) {
     ratings.append(cell);
   }
   container.append(ratings);
+  const panel = renderNextMoves(stats, moves, position, previous?.open ?? true);
+  container.append(panel);
+  const scroll = panel.querySelector('.move-breakdown');
+  if (scroll && scrollTop) scroll.scrollTop = scrollTop;
+}
+
+function renderNextMoves(stats, moves, position, open) {
+  const panel = element('details', 'next-moves');
+  panel.open = open;
+  const context = position ? Rules.color(moves.turn) + ' to move' : 'Starting position';
+  panel.append(element('summary', '', 'Next moves · ' + context));
+  if (!stats.moves.size) {
+    panel.append(
+      element('small', '', 'Rebuild this TWIC file with python3 tools/export_twic.py to see the next moves.'),
+    );
+    return panel;
+  }
+
+  const entries = [];
+  let ended = 0,
+    unavailable = 0;
+  for (const [code, record] of stats.moves) {
+    const san = moves.names.get(code);
+    if (san) entries.push({ san, ...record });
+    else if (position && code === 0) ended += record.total;
+    else unavailable += record.total;
+  }
+  entries.sort((a, b) => b.total - a.total || a.san.localeCompare(b.san));
+
+  if (entries.length) {
+    const scroll = element('div', 'move-breakdown');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region');
+    scroll.setAttribute('aria-label', 'Next moves');
+    const table = element('table', '');
+    table.setAttribute('aria-label', 'Next moves by frequency and game result');
+    const header = table.createTHead().insertRow();
+    for (const label of ['Move', 'Games', 'Share', 'White wins', 'Draws', 'Black wins']) {
+      const th = element('th', '', label);
+      if (label === 'Share') th.title = 'Percentage of all matching games';
+      th.scope = 'col';
+      header.append(th);
+    }
+    const body = table.createTBody();
+    for (const move of entries) {
+      const row = body.insertRow();
+      const name = element('th', '', move.san);
+      name.scope = 'row';
+      row.append(name);
+      row.insertCell().textContent = move.total.toLocaleString();
+      const share = row.insertCell();
+      const percent = (100 * move.total) / stats.total;
+      share.textContent = GameStats.moveShare(percent);
+      share.style.setProperty('--share', percent + '%');
+      for (const count of [move.white, move.draws, move.black])
+        row.insertCell().textContent = count.toLocaleString();
+    }
+    scroll.append(table);
+    panel.append(scroll);
+  }
+  if (ended)
+    panel.append(
+      element(
+        'small',
+        'move-ended',
+        ended.toLocaleString() + (ended === 1 ? ' game ended here.' : ' games ended here.'),
+      ),
+    );
+  if (unavailable)
+    panel.append(
+      element(
+        'small',
+        'move-missing',
+        'No ' +
+          (position ? 'usable next move' : 'standard first move') +
+          ' for ' +
+          unavailable.toLocaleString() +
+          (unavailable === 1 ? ' game.' : ' games.'),
+      ),
+    );
+  return panel;
 }
