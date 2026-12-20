@@ -22,6 +22,14 @@ Use HTTP or HTTPS so the browser can load the Stockfish web worker and WebAssemb
 
 Board and practice settings include FEN input, board themes, automatic orientation and optional adaptive difficulty. With adaptive strength on, starting another computer game raises or lowers the level by one after scoring at least 2½ or at most ½ out of the last three finished games at that level. A win earns one point and a draw earns half a point.
 
+## Explore a position with Stockfish
+
+Open **Review** and switch on **Live Stockfish** at any position, including the starting board. The evaluation bar follows the best line. Stockfish shows up to three legal moves, each with a score and a continuation of up to six half-moves. The lines update as the search goes deeper. A positive score favors White and a negative score favors Black, even when you flip the board. For example, `+0.60` favors White by about six tenths of a pawn and `−M1` means Black can force mate in one move.
+
+Select a line to try its first move or play another move on the board. Use **Undo line** to step back or **Reset line** to return to the recorded position. Your original game stays unchanged. Switching off live analysis restores any evaluation from the full-game report.
+
+Live analysis runs locally while the page is visible and stops when you leave Review. It can run alongside **Analyze this game**, which grades the recorded moves. You can follow the live scores during grading and try moves when grading finishes or you stop it.
+
 ## Find a player’s games
 
 Open **Games** and select the arrow beside a database. All four start closed. Opening one closes the previous database and clears its results. Fill in the search fields, add optional filters and choose **Search games**.
@@ -104,7 +112,7 @@ The current game, settings and progress stay in this browser. The library holds 
 
 ## Scoring
 
-Review searches to depth 8 and rechecks up to three large mistakes at depth 11. It grades moves using the change in evaluation from the mover’s perspective, with separate handling for mate, terminal draws and missing scores. Accuracy is a practice estimate based on average exponential loss. Personal exercises return after 1, 2, 4, 8, 16 and then 30 days when solved. An incorrect attempt makes an exercise due again.
+Full-game review searches to depth 8 and rechecks up to three large mistakes at depth 11. It grades moves using the change in evaluation from the mover’s perspective, with separate handling for mate, terminal draws and missing scores. Accuracy is a practice estimate based on average exponential loss. Personal exercises return after 1, 2, 4, 8, 16 and then 30 days when solved. An incorrect attempt makes an exercise due again.
 
 ## Development
 

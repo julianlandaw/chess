@@ -41,13 +41,16 @@ const Analysis = (() => {
     if (!known.length) return null;
     return Math.round((100 * known.reduce((sum, r) => sum + Math.exp(-r.loss / 210), 0)) / known.length);
   }
-  function variation(fen, pv) {
+  function variation(fen, pv, numbered = false) {
     const board = new Chess(fen),
       san = [];
-    for (const uci of (pv || []).slice(0, 5)) {
+    let number = Number(fen.split(' ')[5]);
+    for (const uci of (pv || []).slice(0, numbered ? 6 : 5)) {
       const m = board.move(Rules.move(uci));
       if (!m) break;
-      san.push(m.san);
+      const prefix = m.color === 'w' ? number + '.' : san.length ? '' : number + '…';
+      san.push((numbered ? prefix : '') + m.san);
+      if (m.color === 'b') number++;
     }
     return san.join(' ');
   }

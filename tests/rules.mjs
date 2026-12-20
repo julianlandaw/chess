@@ -9,6 +9,7 @@ for (const name of [
   'game',
   'puzzles',
   'analysis',
+  'engine-controller',
   'storage',
   'database',
   'positions',
@@ -286,6 +287,61 @@ test('mate, stalemate, missing data and centipawn scores stay distinct', () => {
   const draw = local({ startFen: '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1' });
   assert.equal(draw.end.reason, 'Stalemate');
   assert.deepEqual(Analysis.evaluation({ end: draw.end }), { cp: 0 });
+});
+test('live lines number moves from the actual board and always score for White', () => {
+  const fen = Rules.parse('1. e4').game.fen();
+  const pv = ['c7c5', 'g1f3', 'd7d6', 'd2d4'];
+  assert.equal(Analysis.variation(fen, pv, true), '1…c5 2.Nf3 d6 3.d4');
+  assert.equal(Analysis.variation(fen, pv), 'c5 Nf3 d6 d4');
+  assert.equal(Analysis.variation(black, ['f7f1'], true), '29…Qf1#');
+  const score = Analysis.evaluation({ turn: 'b' }, { kind: 'cp', score: 125 });
+  assert.equal(Analysis.format(score), '-1.25');
+  assert.ok(Analysis.percent(score) < 50);
+  assert.equal(Analysis.format(Analysis.evaluation({ turn: 'b' }, { kind: 'mate', value: 1 })), '−M1');
+});
+test('live engine sends complete iterations and waits for stop before changing boards', async (t) => {
+  const commands = [];
+  globalThis.Worker = class {
+    postMessage(command) {
+      commands.push(command);
+    }
+    terminate() {}
+  };
+  const live = new StockfishController();
+  t.after(() => {
+    live.dispose();
+    delete globalThis.Worker;
+  });
+  live.handle('uciok');
+  const updates = [];
+  const context = {
+    infinite: true,
+    onUpdate: (lines, depth) => updates.push([depth, ...lines.map((l) => l.pv[0])]),
+  };
+  const first = live.analyze(Rules.start, null, 3, 20, context);
+  assert.equal(commands.at(-1), 'go infinite');
+  const info = (depth, rank, move) =>
+    live.handle('info depth ' + depth + ' multipv ' + rank + ' score cp 23 pv ' + move);
+  info(4, 1, 'e2e4');
+  info(4, 2, 'd2d4');
+  info(3, 3, 'g1f3');
+  assert.deepEqual(updates, []);
+  info(4, 3, 'g1f3');
+  assert.deepEqual(updates, [[4, 'e2e4', 'd2d4', 'g1f3']]);
+  live.stopLive();
+  const next = live.analyze(black, null, 1, 20, context);
+  assert.equal(commands.at(-1), 'stop');
+  info(5, 1, 'd2d4');
+  info(5, 2, 'g1f3');
+  info(5, 3, 'e2e4');
+  live.handle('bestmove e2e4');
+  await first;
+  assert.equal(updates.length, 1);
+  assert.equal(commands.at(-2), 'position fen ' + black);
+  info(1, 1, 'f7f1');
+  assert.deepEqual(updates.at(-1), [1, 'f7f1']);
+  live.dispose();
+  await assert.rejects(next, /stopped/);
 });
 test('custom time controls preserve subsecond increments, undo and reload', () => {
   const g = local({ time: '5415+0.25' });

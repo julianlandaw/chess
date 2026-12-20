@@ -136,6 +136,131 @@ async function local() {
   await click('newGame');
   if (await js('session.mode!=="local"')) await change('opponentMode', 'local');
 }
+async function liveLines(count = 3) {
+  await until(
+    `$("liveLines").childElementCount===${count} && !$("evalBar").hidden && Number($("liveDepth").textContent.split(" ")[1]) >= 5`,
+  );
+}
+async function testLiveReview() {
+  await check(
+    'position analysis starts off',
+    '!review.report && $("livePanel").hidden && $("evalBar").hidden',
+  );
+  await click('liveToggle');
+  await liveLines();
+  await check(
+    'three legal choices and the best evaluation on an ungraded board',
+    `
+    (() => {
+      const lines = [...document.querySelectorAll(".live-variation strong")].map(el=>el.textContent);
+      return new Set(lines).size===3 && lines.every(m=>m.startsWith("3.") && review.game.moves().includes(m.slice(2))) &&
+        document.querySelectorAll(".live-score").length===3 &&
+        $("evalBar").getAttribute("aria-label").includes(document.querySelector(".live-score").textContent) &&
+        !review.report && !engine.active;
+    })()`,
+  );
+  await shot('live-review');
+  await click('flip');
+  await check(
+    'flip preserves live evaluation',
+    '!!$("liveLines").childElementCount && !$("evalBar").hidden && review.flip',
+  );
+  await click('flip');
+  await js(
+    'Object.defineProperty(document,"hidden",{value:true,configurable:true}); document.dispatchEvent(new Event("visibilitychange"))',
+  );
+  await check('backgrounding releases the live worker', 'review.live.enabled && !review.live.engine');
+  await js('delete document.hidden; document.dispatchEvent(new Event("visibilitychange"))');
+  await liveLines();
+  await js('review.select(0);review.select(4);review.select(1)');
+  await liveLines();
+  await check(
+    'quick navigation discards old recommendations',
+    '[...document.querySelectorAll(".live-variation strong")].every(el=>el.textContent.startsWith("1…") && review.game.moves().includes(el.textContent.slice(2)))',
+  );
+  await moves('c7', 'c5');
+  await liveLines();
+  await check(
+    'a side line uses the game prefix and alternative moves',
+    'review.live.engine.active.context.moves.join(" ")==="e2e4 c7c5" && review.live.engine.active.fen===review.game.fen() && document.querySelector(".live-variation strong").textContent.startsWith("2.")',
+  );
+  await size(320, 730);
+  await js('$("board-group").scrollIntoView({block:"start"})');
+  await check(
+    'live analysis fits on a phone',
+    'document.documentElement.scrollWidth<=innerWidth && $("liveLines").scrollWidth<=$("liveLines").clientWidth',
+  );
+  await shot('live-phone');
+  await size(1280, 850);
+  await js(
+    'window.triedLine = document.querySelectorAll(".live-variation strong")[1].textContent.slice(2); $("liveLines").children[1].click()',
+  );
+  await liveLines();
+  await check(
+    'try a recommendation without changing the game',
+    'review.game.history()[1]===triedLine && review.source.moves.length===4 && session.moves[0].promotion==="q"',
+  );
+  await click('variationBack');
+  await click('resetLine');
+  await liveLines();
+  await check(
+    'reset follows the main line again',
+    'review.live.engine.active.context.moves.join(" ")==="e2e4"',
+  );
+  await click('liveToggle');
+  await check(
+    'turn off clears the live bar and releases the worker',
+    '!review.live.engine && $("livePanel").hidden && $("evalBar").hidden',
+  );
+  await js('$("analyzeGame").click(); $("liveToggle").click()');
+  await liveLines();
+  await until('!review.busy');
+  await check(
+    'whole-game analysis and live analysis coexist',
+    'review.report && review.index===1 && $("liveLines").childElementCount===3',
+  );
+  await shot('live-graded');
+  await click('liveToggle');
+  await check(
+    'turn off restores the report evaluation',
+    '!!review.report && !$("evalBar").hidden && $("evalBar").getAttribute("aria-label").includes(Analysis.format(review.report.scores[1]))',
+  );
+}
+
+async function testLiveEndings() {
+  await js('switchTab("review",new GameSession({mode:"local",startFen:"7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"}))');
+  await click('liveToggle');
+  await check(
+    'a stalemate needs no engine search',
+    '!review.live.engine && $("liveStatus").textContent.includes("Stalemate") && $("evalBar").firstElementChild.style.height==="50%"',
+  );
+  for (const [fen, count] of [
+    ['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 3],
+    ['7k/8/6K1/8/8/8/8/R7 b - - 0 21', 1],
+    ['7k/8/5K2/8/8/8/8/R7 b - - 0 21', 2],
+    ['8/5q2/8/8/8/6k1/8/7K b - - 0 29', 3],
+  ]) {
+    await js(`switchTab('review',new GameSession({mode:'local',startFen:'${fen}'}))`);
+    await click('liveToggle');
+    await liveLines(count);
+  }
+  await check(
+    'Black mate in one on a zero-move FEN',
+    'document.querySelector(".live-score").textContent==="−M1" && document.querySelector(".live-variation strong").textContent==="29…Qf1#" && $("evalBar").firstElementChild.style.height==="0%"',
+  );
+  await js('$("liveLines").firstElementChild.click()');
+  await check(
+    'mate replaces all recommendations with the result',
+    'review.game.in_checkmate() && !$("liveLines").childElementCount && $("liveStatus").textContent.includes("Checkmate") && !$("evalBar").hidden',
+  );
+  await click('variationBack');
+  await liveLines();
+  await tab('games');
+  await check(
+    'leaving review ends live analysis',
+    '!review.live.engine && !$("liveLines").childElementCount && $("evalBar").hidden',
+  );
+}
 async function testCustomClock() {
   await change('timeControl', 'custom');
   await check(
@@ -953,9 +1078,11 @@ try {
     'import without replacing live board',
     'review.source.moves.length===4 && session.moves[0].promotion==="q"',
   );
+  await testLiveReview();
   await click('analyzeGame');
   await tab('games');
   await check('cancel analysis on tab change', '!review.busy && !engine.active');
+  await testLiveEndings();
   await shot('games');
   await js('$("pgnInput").value="1. Qh5"');
   await click('importPgn');

@@ -219,8 +219,19 @@
           <div id="puzzle-progress" class="puzzle-progress" aria-label="Practice progress"></div>
         </section>
         <section class="tab-panel review-wrap" id="review-panel" hidden>
+          <section id="liveStockfish" aria-label="Position analysis">
+            <div class="live-heading">
+              <button type="button" id="liveToggle" role="switch" aria-checked="false" aria-controls="livePanel">
+                <span aria-hidden="true"></span>Live Stockfish
+              </button>
+              <span id="liveDepth"></span>
+            </div>
+            <div id="livePanel" hidden>
+              <div id="liveLines" role="group" aria-label="Recommended moves and variations"></div>
+              <p id="liveStatus" role="status"></p>
+            </div>
+          </section>
           <div class="review-hero">
-            <p class="eyebrow">Stockfish review</p>
             <h2 id="reviewTitle">Learn from the game</h2>
             <p id="reviewIntro">Review a game, explore alternatives and retry mistakes.</p>
           </div>

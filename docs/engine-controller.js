@@ -56,18 +56,30 @@
         this.active = null;
       }
     }
-    restart(message = 'Stockfish restarted') {
+    dispose(message = 'Stockfish stopped') {
       clearTimeout(this.startupTimer);
       this.generation++;
       this.worker?.terminate();
       this.rejectPending(message);
       this.ready = false;
+    }
+    restart(message = 'Stockfish restarted') {
+      this.dispose(message);
       this.failed = false;
       this.state('Loading Stockfish…');
       this.start();
     }
     cancel() {
       if (this.active || this.queue.length) this.restart('Stockfish stopped');
+    }
+    // Keep the live worker warm between boards. Wait for the previous
+    // bestmove before sending a new position, even during rapid navigation.
+    stopLive() {
+      this.queue.splice(0).forEach((job) => job.reject(new Error('Position changed')));
+      if (!this.active || this.active.stopping) return;
+      this.active.stopping = true;
+      this.worker.postMessage('stop');
+      this.active.timer = setTimeout(() => this.restart('Stockfish did not stop'), 3000);
     }
     handle(line) {
       if (line.startsWith('id name ')) {
@@ -97,12 +109,24 @@
           const value = Number(scoreMatch[2]);
           let score = value;
           if (scoreMatch[1] === 'mate') score = Math.sign(score || 1) * (100000 - Math.abs(score) * 100);
-          this.active.lines.set(Number(multiMatch?.[1] || 1), {
+          const rank = Number(multiMatch?.[1] || 1);
+          const depth = Number(line.match(/\bdepth (\d+)/)?.[1]);
+          const job = this.active;
+          job.lines.set(rank, {
             score,
             kind: scoreMatch[1],
             value,
             pv: pvMatch[1].trim().split(/\s+/),
+            depth,
           });
+          // Stockfish can print a mix of new and previous depths mid-iteration.
+          if (!job.stopping && job.context.onUpdate && rank === job.multiPV && depth > (job.depth || 0)) {
+            const lines = Array.from({ length: rank }, (_, i) => job.lines.get(i + 1));
+            if (lines.every((l) => l?.depth === depth)) {
+              job.depth = depth;
+              job.context.onUpdate(lines, depth);
+            }
+          }
         }
       }
       if (line.startsWith('bestmove ')) {
@@ -131,6 +155,10 @@
       const { startFen, moves, moveTime } = this.active.context;
       const position = startFen && moves?.length ? startFen + ' moves ' + moves.join(' ') : this.active.fen;
       this.worker.postMessage('position fen ' + position);
+      if (this.active.context.infinite) {
+        this.worker.postMessage('go infinite');
+        return;
+      }
       this.worker.postMessage('go depth ' + this.active.depth + (moveTime ? ' movetime ' + moveTime : ''));
       this.active.timer = setTimeout(() => this.restart('Stockfish search timed out'), 30000);
     }

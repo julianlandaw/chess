@@ -412,7 +412,10 @@ function switchTab(name, source, index) {
   if (name !== tab) window.scrollTo(0, 0);
   if (tab === 'play' && name !== 'play') pauseClock();
   if (tab === 'puzzles') practice.cancel();
-  if (tab === 'review') review.cancel();
+  if (tab === 'review') {
+    review.live.setEnabled(false);
+    review.cancel();
+  }
   stopWork();
   tab = name;
   document.body.dataset.tab = name;
