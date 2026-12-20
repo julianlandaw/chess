@@ -67,7 +67,7 @@ class GameStats {
 }
 
 // The numeric labels carry the same information as the proportional bar.
-function renderGameStats(container, stats, partial, moves, position) {
+function renderGameStats(container, stats, partial, moves, position, explore) {
   const previous = container.querySelector('.next-moves');
   const scrollTop = previous?.querySelector('.move-breakdown')?.scrollTop || 0;
   container.replaceChildren();
@@ -145,13 +145,13 @@ function renderGameStats(container, stats, partial, moves, position) {
     ratings.append(cell);
   }
   container.append(ratings);
-  const panel = renderNextMoves(stats, moves, position, previous?.open ?? true);
+  const panel = renderNextMoves(stats, moves, position, previous?.open ?? true, explore);
   container.append(panel);
   const scroll = panel.querySelector('.move-breakdown');
   if (scroll && scrollTop) scroll.scrollTop = scrollTop;
 }
 
-function renderNextMoves(stats, moves, position, open) {
+function renderNextMoves(stats, moves, position, open, explore) {
   const panel = element('details', 'next-moves');
   panel.open = open;
   const context = position ? Rules.color(moves.turn) + ' to move' : 'Starting position';
@@ -191,7 +191,12 @@ function renderNextMoves(stats, moves, position, open) {
     const body = table.createTBody();
     for (const move of entries) {
       const row = body.insertRow();
-      const name = element('th', '', move.san);
+      const name = element('th', '');
+      if(explore){
+        const choose=button(move.san,()=>explore(move.san),'explore-move');
+        choose.title='Explore '+move.san;
+        name.append(choose);
+      }else name.textContent=move.san;
       name.scope = 'row';
       row.append(name);
       row.insertCell().textContent = move.total.toLocaleString();

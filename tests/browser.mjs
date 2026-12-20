@@ -103,6 +103,7 @@ async function until(test, ms = 15000) {
     } catch {}
     await delay(50);
   }
+  console.error(errors,await js('[document.body.dataset.ready,document.getElementById("liveStatus")?.textContent,document.getElementById("liveDepth")?.textContent]'));
   throw Error('wait failed ' + test);
 }
 async function load(page = 'index.html?selftest=1') {
@@ -140,6 +141,109 @@ async function liveLines(count = 3) {
   await until(
     `$("liveLines").childElementCount===${count} && !$("evalBar").hidden && Number($("liveDepth").textContent.split(" ")[1]) >= 5`,
   );
+}
+async function testLivePlay() {
+  await check('Live Stockfish is optional in Play', '$("liveToggle").offsetWidth && $("livePanel").hidden');
+  await moves('e2');
+  await click('liveToggle');
+  await liveLines();
+  await check(
+    'opening analysis preserves selection and waits for a move',
+    'board.selected==="e2" && !session.moves.length && session.clock.since===null && !engine.active',
+  );
+  await check(
+    'a tap plays the move pressed even if Stockfish reorders the lines',
+    `(() => {
+      window.chosen = document.querySelector(".live-variation strong").textContent.slice(2);
+      window.oldLine = $("liveLines").firstElementChild;
+      oldLine.dispatchEvent(new PointerEvent("pointerdown"));
+      const position = liveStockfish.position;
+      if (position.lines[0].pv[0] === oldLine.dataset.move) position.lines.reverse();
+      liveStockfish.showLines(position);
+      const changed = oldLine.querySelector("strong").textContent.slice(2)!==chosen;
+      oldLine.dispatchEvent(new PointerEvent("pointerup"));
+      oldLine.dispatchEvent(new MouseEvent("click", {detail:1}));
+      return changed && session.moves[0]?.san===chosen;
+    })()`,
+  );
+  await liveLines();
+  await check(
+    'selecting a move in Play records it and starts the opponent clock',
+    `session.moves[0].san===chosen && session.moves.length===1 && session.clock.remaining.w===182000 &&
+     session.clock.since!==null && liveStockfish.engine.active.context.moves[0]===Rules.uci(session.moves[0]) &&
+     document.querySelector(".live-variation strong").textContent.startsWith("1…")`,
+  );
+  await shot('live-play');
+  await click('undo');
+  await liveLines();
+  await js('oldLine.click()');
+  await check('stale recommendations cannot replay a move after undo', '!session.moves.length');
+  await click('redo');
+  await liveLines();
+  await click('liveToggle');
+  await check(
+    'turning off Play analysis leaves the game clock running',
+    '!liveStockfish.engine && $("evalBar").hidden && session.clock.since!==null && session.moves.length===1',
+  );
+  await click('flip');
+  await size(320, 730);
+  await click('liveToggle');
+  await liveLines();
+  await check(
+    'a phone shows the flipped board, evaluation bar and all three Play lines together',
+    `getComputedStyle($("evalBar")).alignItems==="flex-start" &&
+     $("evalBar").getBoundingClientRect().right <= $("board").getBoundingClientRect().left &&
+     $("board").getBoundingClientRect().top >= 0 && $("liveLines").getBoundingClientRect().bottom <= innerHeight &&
+     document.documentElement.scrollWidth<=innerWidth`,
+  );
+  await shot('live-play-phone');
+  await click('flip');
+  await tab('progress');
+  await check(
+    'leaving Play stops analysis and pauses the clock',
+    '!liveStockfish.engine && $("livePanel").hidden && session.clock.since===null',
+  );
+  await click('liveToggle');
+  await liveLines();
+  await check(
+    'Progress shows the paused position and scores on a phone',
+    `$("liveToggle").offsetWidth && $("liveBoard").offsetWidth && document.querySelector("#livePreview .eval-bar").offsetHeight &&
+     liveStockfish.position.fen===session.game.fen() && session.clock.since===null && !document.querySelector(".live-line:enabled")`,
+  );
+  await shot('live-progress-phone');
+  await size(1280, 850);
+  await check('desktop Progress shows one board', '!$("liveBoard").offsetWidth && $("evalBar").offsetHeight');
+  await tab('games');
+  await click('liveToggle');
+  await liveLines();
+  await check(
+    'Games defaults to the Play board',
+    '$("liveToggle").offsetWidth && liveStockfish.position.game===session.game',
+  );
+  await js('$("positionFen").value="bad"; $("positionFen").dispatchEvent(new Event("input"))');
+  await check(
+    'invalid filters clear stale analysis',
+    '!liveStockfish.engine && !$("liveLines").childElementCount',
+  );
+  await js(
+    '$("positionFen").value="8/5q2/8/8/8/6k1/8/7K b - - 0 29"; $("positionFen").dispatchEvent(new Event("input"))',
+  );
+  await liveLines();
+  await check(
+    'Games follows the position filter without playing its moves',
+    `$("liveBoard").offsetWidth && document.querySelector(".live-score").textContent==="−M1" &&
+     document.querySelector(".live-variation strong").textContent==="29…Qf1#" &&
+     !document.querySelector(".live-line:enabled") && session.moves.length===1`,
+  );
+  await shot('live-games');
+  await tab('puzzles');
+  await click('liveToggle');
+  await check(
+    'Practice has no live toggle, hints or analysis worker',
+    '!$("liveToggle").offsetWidth && !liveStockfish.enabled && !liveStockfish.engine && !$("liveLines").childElementCount && $("evalBar").hidden',
+  );
+  await tab('play');
+  await click('newGame');
 }
 async function testLiveReview() {
   await check(
@@ -970,12 +1074,25 @@ try {
     'engine sees a winning pawn ending',
     'engine.analyze(Endgames[2].fen,15).then(r=>r.lines[0].score < -100)',
   );
+  await click('liveToggle');
+  await liveLines();
   await moves('e2', 'e4');
   await until('!engineBusy');
+  await liveLines();
+  await check(
+    'live analysis follows the real computer reply independently',
+    'liveStockfish.engine!==engine && liveStockfish.engine.active.fen===session.game.fen() && liveStockfish.engine.active.context.moves.length===2',
+  );
+  await click('liveToggle');
   await check('legal reply to e4', 'session.moves.length===2 && session.game.turn()==="w"');
   await local();
+  await click('liveToggle');
   await moves('f2', 'f3', 'e7', 'e5', 'g2', 'g4', 'd8', 'h4');
   await check('mate on the board', 'session.end.reason==="Checkmate" && session.pgn.endsWith("0-1")');
+  await check(
+    'mate in Play replaces live recommendations with the result',
+    '!$("liveLines").childElementCount && $("liveStatus").textContent.includes("Checkmate") && $("evalBar").firstElementChild.style.height==="0%"',
+  );
   await click('postGameEval');
   await until('!review.busy');
   await check(
@@ -1165,6 +1282,14 @@ try {
     'window.originalAnalyze=engine.analyze;engine.analyze=()=>new Promise(resolve=>window.reply=resolve)',
   );
   await moves('e2', 'e4');
+  await click('liveToggle');
+  await liveLines();
+  await js('$("liveLines").firstElementChild.click()');
+  await check(
+    'computer turn recommendations are read-only',
+    'engineBusy && session.moves.length===1 && !document.querySelector(".live-line:enabled")',
+  );
+  await click('liveToggle');
   await drag('e7', 'e5');
   await moves('e7', 'e5');
   await check('block clicks and drags during search', 'engineBusy && session.moves.length===1');
@@ -1180,13 +1305,21 @@ try {
   await check('old search cannot move in a new game', 'session.moves.length===0 && !engineBusy');
   await local();
   await change('timeControl', '180+2');
+  await testLivePlay();
+  await click('liveToggle');
   await fen('8/P4k2/8/8/8/8/8/3QK3 b - - 0 1');
-  await moves('f7', 'f6', 'a7', 'a8');
+  await moves('f7', 'f6');
+  await liveLines();
+  await check(
+    'Play analysis follows a new FEN and its move history',
+    'liveStockfish.engine.active.context.startFen===session.startFen && liveStockfish.engine.active.context.moves.join(" ")==="f7f6"',
+  );
+  await moves('a7', 'a8');
   await check('promotion is pending', '$("promotionDialog").open');
   await js('session.clock.since-=185000;tick()');
   await check(
-    'flag cancels pending promotion',
-    'session.end.reason==="Time" && !$("promotionDialog").open && session.moves.length===1',
+    'flag cancels pending promotion and disables live moves',
+    'session.end.reason==="Time" && !$("promotionDialog").open && session.moves.length===1 && !document.querySelector(".live-line:enabled")',
   );
   await clean();
   await local();

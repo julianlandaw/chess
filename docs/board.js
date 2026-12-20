@@ -41,6 +41,20 @@ function pieceIcon(type, color) {
   return svg;
 }
 
+function positionPreview(game, flipped = false) {
+  const preview = element('div', 'position-preview');
+  preview.setAttribute('role', 'img');
+  preview.setAttribute('aria-label', 'Position · ' + game.fen());
+  const squares = game.board().flat();
+  if (flipped) squares.reverse();
+  squares.forEach((piece, i) => {
+    const square = element('span', (i + Math.floor(i / 8)) % 2 ? 'dark' : '');
+    if (piece) square.append(pieceIcon(piece.type, piece.color));
+    preview.append(square);
+  });
+  return preview;
+}
+
 class BoardView {
   constructor(el, submit, canPlay) {
     this.el = el;

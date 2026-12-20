@@ -134,8 +134,10 @@ let preferences = {
   adaptive: false,
   ...Library.read('preferences', {}),
 };
+const restored = Library.read('current', {}) || {};
+let revision=restored.revision || restored.date, detached=false;
 try {
-  session = new GameSession(Library.read('current', {}) || {});
+  session = new GameSession(restored);
 } catch {
   session = new GameSession();
   warn('The previous game could not be restored. Check your saved games.');
@@ -157,23 +159,55 @@ const engine = new StockfishController((message, state) => {
       }
     });
 });
-const board = new BoardView(
-  $('board'),
-  (input) => {
-    if (!canPlay()) return;
-    if (tab === 'play') submit(input);
-    if (tab === 'puzzles') practice.play(input);
-    if (tab === 'review') review.play(input);
-  },
-  canPlay,
-);
+const board = new BoardView($('board'), playInput, canPlay);
 const practice = new Practice();
-const review = new Review();
+const liveStockfish = new LiveStockfish();
+const review = new Review(liveStockfish);
+function playInput(input) {
+  if (!canPlay()) return;
+  if (tab === 'play') submit(input);
+  if (tab === 'puzzles') practice.play(input);
+  if (tab === 'review') review.play(input);
+}
 function canPlay() {
   if (tab === 'puzzles') return practice.enabled;
   if (tab === 'review') return review.enabled;
   return tab === 'play' && !session.end && !engineBusy && !session.computerTurn && !session.paused;
 }
+
+function setLiveAnalysis(enabled) {
+  if (liveStockfish.enabled === enabled || tab === 'puzzles') return;
+  liveStockfish.setEnabled(enabled);
+  if (tab === 'review') review.setLiveLayout(enabled);
+}
+function refreshLiveAnalysis() {
+  if (tab === 'review') return review.render();
+  if (!liveStockfish.enabled || document.hidden) return;
+  if (tab === 'games' && $('positionFen').value.trim()) {
+    let game;
+    try {
+      game = PositionSearch.readBoard($('positionFen').value);
+    } catch (error) {
+      liveStockfish.release();
+      $('liveStatus').textContent = 'Position filter · ' + error.message;
+      return;
+    }
+    liveStockfish.preview(game, 'Position filter', flipped);
+    liveStockfish.update({ game, startFen: game.fen() });
+    return;
+  }
+  if (tab === 'games' || tab === 'progress') liveStockfish.preview(session.game, 'Play board', flipped);
+  liveStockfish.update(session);
+}
+$('liveToggle').onclick = () => {
+  setLiveAnalysis(!liveStockfish.enabled);
+  refreshLiveAnalysis();
+  if (liveStockfish.enabled && window.innerWidth <= 860 && (tab === 'play' || tab === 'review'))
+    $('liveLines').scrollIntoView({ block: 'nearest' });
+};
+$('positionFen').addEventListener('input', () => {
+  if (tab === 'games') refreshLiveAnalysis();
+});
 
 function showBoard(
   game,
@@ -191,7 +225,8 @@ function showBoard(
   $('board-group').classList.toggle('flipped', flip);
   $('board-message').hidden = !message;
   $('board-message').textContent = message;
-  $('evalBar').hidden = true;
+  if (game === session.game && liveStockfish.enabled) refreshLiveAnalysis();
+  else $('evalBar').hidden = true;
   playerSummary(game, history);
   for (const c of ['w', 'b']) {
     const name = Rules.color(c).toLowerCase();
@@ -248,6 +283,7 @@ function renderSidebar() {
   $('gameDecisions').hidden = !moves.length || !!end;
   $('draw').textContent = cpu ? 'End as draw' : 'Agree draw';
   $('postGameEval').hidden = !end || !moves.length;
+  $('retryPosition').hidden=session.startFen===Rules.start;
   $('opponentMode').disabled = locked;
   $('timeControl').disabled = locked;
   $('humanColor').disabled = locked || !cpu;
@@ -272,8 +308,21 @@ function renderSidebar() {
   ledger.scrollTop = ledger.scrollHeight;
   updateClocks();
 }
-function save() {
-  Library.write('current', session.serialize());
+function save(changed=true) {
+  const latest=Library.read('current',{})||{};
+  if(detached || (latest.revision || latest.date)!==revision){
+    // A passive pagehide from an old tab must never replace newer moves.
+    if(!changed) return;
+    if(!detached){
+      session.branch();
+      detached=true;
+      warn('Another tab changed the game. This tab’s moves are saved separately in Games. Reload to open the other game.');
+    }
+    Library.archive(session);
+    return;
+  }
+  revision=GameSession.newId();
+  Library.write('current', {...session.serialize(),revision});
 }
 function stopWork() {
   turnToken++;
@@ -298,10 +347,11 @@ function startClock() {
   if (tab === 'play' && !document.hidden && !session.end && !session.paused && session.moves.length)
     session.clock.start();
 }
-function pauseClock() {
+function pauseClock(changed=false) {
+  const running=session.clock.since!==null;
   tick();
   session.clock.pause();
-  save();
+  if(running||changed) save(changed);
 }
 function submit(input, computer = false) {
   if (tab !== 'play' || (!computer && !canPlay())) return;
@@ -357,7 +407,7 @@ async function maybeComputerMove(animate = false) {
     if (token !== turnToken) return;
     engineBusy = false;
     session.paused = true;
-    pauseClock();
+    pauseClock(true);
     engineState(error.message);
     renderGame();
   }
@@ -380,6 +430,7 @@ function syncSettings() {
 }
 function replaceGame(next) {
   if (tab === 'play') pauseClock();
+  if(next.id===session.id && next.pgn!==session.pgn) session.branch();
   if (next.id !== session.id) Library.archive(session);
   review.reset();
   session = next;
@@ -412,13 +463,12 @@ function switchTab(name, source, index) {
   if (name !== tab) window.scrollTo(0, 0);
   if (tab === 'play' && name !== 'play') pauseClock();
   if (tab === 'puzzles') practice.cancel();
-  if (tab === 'review') {
-    review.live.setEnabled(false);
-    review.cancel();
-  }
+  if (tab !== name || tab === 'review') setLiveAnalysis(false);
+  if (tab === 'review') review.cancel();
   stopWork();
   tab = name;
   document.body.dataset.tab = name;
+  $('liveStockfish').hidden = name === 'puzzles';
   $('gameBrowser').hidden = name !== 'games';
   document.querySelectorAll('[data-tab].tab-button').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === name);
@@ -435,7 +485,12 @@ function switchTab(name, source, index) {
     maybeComputerMove();
   } else {
     $('header-mode').textContent = session.end ? 'Game complete' : 'Game paused';
-    if (name === 'review') review.open(source || session, index);
+    if (name === 'review') {
+      if (!source && review.source) {
+        review.render();
+        review.scrollToMove();
+      } else review.open(source || session, index);
+    }
     else if (name === 'puzzles') practice.load(practice.index, true);
     else {
       showBoard(session.game, {
@@ -482,7 +537,13 @@ function takeback(redo) {
   if (engineBusy || tab !== 'play') return;
   tick();
   if (redo) session.redoMove();
-  else session.undo();
+  else {
+    if(session.moves.length && (session.imported || session.end || Vault.find(session.id))) {
+      Library.archive(session);
+      session.branch();
+    }
+    session.undo();
+  }
   review.reset();
   startClock();
   save();
@@ -530,7 +591,7 @@ $('flip').onclick = () => {
 $('stopEngine').onclick = () => {
   stopWork();
   session.paused = true;
-  pauseClock();
+  pauseClock(true);
   renderGame();
 };
 $('resumeEngine').onclick = () => {
@@ -598,7 +659,7 @@ for (const [id, key] of [
       new GameSession({
         ...session.options,
         [key]: $(id).value,
-        startFen: session.moves.length ? Rules.start : session.startFen,
+        startFen: session.startFen,
       }),
     );
 }
@@ -620,7 +681,7 @@ document.addEventListener('keydown', (event) => {
     if (/^[qrbn]$/.test(key)) document.querySelector('[data-piece="' + key + '"]').click();
     return;
   }
-  if ($('confirmDialog').open || $('clockDialog').open) return;
+  if (document.querySelector('dialog[open]')) return;
   if (key === 'escape') board.clear();
   if (key === 'f') $('flip').click();
   if (tab === 'play' && key === 'u') $('undo').click();
@@ -628,6 +689,10 @@ document.addEventListener('keydown', (event) => {
 });
 setInterval(tick, 200);
 document.addEventListener('visibilitychange', () => {
+  if (liveStockfish.enabled) {
+    if (document.hidden) liveStockfish.release();
+    else refreshLiveAnalysis();
+  }
   if (tab !== 'play') return;
   if (document.hidden) {
     pauseClock();
@@ -641,6 +706,9 @@ window.addEventListener('pagehide', () => {
   if (tab === 'play') pauseClock();
 });
 window.addEventListener('pageshow', startClock);
+async function startApp(){
+await Vault.init();
+initStudy();
 bindPreferences();
 syncSettings();
 bindLibrary();
@@ -650,3 +718,6 @@ boardSizeIsManual = size !== null;
 updateBoardSize(size ?? defaultBoardSize(), false);
 const requested = new URLSearchParams(location.search).get('tab');
 switchTab(['puzzles', 'review', 'games', 'progress'].includes(requested) ? requested : 'play');
+document.body.dataset.ready='true';
+}
+startApp();

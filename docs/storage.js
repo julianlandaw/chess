@@ -43,11 +43,17 @@ const Library = (() => {
     drills: 'drills.v1',
     size: 'boardSize.v2',
     flip: 'flipped.v1',
+    training:'training.v1',
+    repertoire:'repertoire.v1',
+    searches:'searches.v1',
+    collections:'collections.v1',
+    analysis:'analysis.v1',
   };
   const key = (name) => 'quietKnight.' + keys[name];
   const read = (name, otherwise) => QKStorage.read(key(name), otherwise);
   const write = (name, value) => QKStorage.write(key(name), value);
   const list = (name) => {
+    if(name==='games' && typeof Vault!=='undefined') return Vault.list();
     const data = read(name, []);
     return Array.isArray(data) ? data.filter((item) => item && typeof item === 'object') : [];
   };
@@ -55,8 +61,15 @@ const Library = (() => {
     return write(name, [item, ...list(name).filter((s) => s.id !== item.id)].slice(0, limit));
   }
   function archive(session) {
-    if (!session.moves.length && !session.end && session.startFen === Rules.start) return;
-    return upsert('games', session.serialize(), 40);
+    if (!session.moves.length && !session.end && session.startFen === Rules.start && !session.study?.lines.length && !Object.keys(session.study?.notes||{}).length) return;
+    const data=session.serialize();
+    if(typeof Vault==='undefined') return upsert('games',data,Infinity);
+    const existing=Vault.find(data.id);
+    if(existing){
+      data.collection=existing.collection;
+      if(existing.pgn===data.pgn && !data.study) data.study=existing.study;
+    }
+    return Vault.save(data);
   }
   function record(session, report) {
     const relevant = report.rows.filter(
@@ -75,16 +88,19 @@ const Library = (() => {
         plies: relevant.length,
         date: new Date().toISOString(),
         mode: session.mode,
+        imported:session.imported,
       },
       100,
     );
     const exercises = list('drills');
     for (const row of mistakes.sort((a, b) => b.loss - a.loss).slice(0, 3)) {
       if (!row.best || !row.verified) continue;
-      const id = 'retry-' + row.fen.split(' ').slice(0, 4).join(' ');
+      const id = (session.imported?'study-':'retry-') + row.fen.split(' ').slice(0, 4).join(' ');
       if (exercises.some((item) => item.id === id)) continue;
       exercises.unshift({
         id,
+        imported:session.imported,
+        sourceId: session.id,
         fen: row.fen,
         title: row.theme,
         theme: 'From your games',

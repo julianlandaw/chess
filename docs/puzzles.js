@@ -149,6 +149,14 @@
       hints: ['Open the e-file while taking the queen.'],
       answer: 'Bxg6+ uncovers the rook’s check.',
     },
+    ...[
+      ['ladder','Ladder mate','Two rooks','7k/R7/8/1R6/8/8/8/K7 w - - 0 1','b5b8','Checkmate with the rook on the fifth rank.','Rb8# controls the eighth rank.'],
+      ['split','Knight fork','Split the targets','3q3k/8/8/4N3/8/8/8/K7 w - - 0 1','e5f7','Fork the black king and queen.','Nf7+ attacks h8 and d8.'],
+      ['pin-rook','Pin','On the same file','4k3/4q3/8/8/8/8/3K4/3R4 w - - 0 1','d1e1','Pin the queen to its king with the rook.','Re1 pins the queen on e7.'],
+      ['escort','Promotion','A new queen','7k/1P6/8/8/8/8/8/K7 w - - 0 1','b7b8q','Promote to a queen with check.','b8=Q+ wins a queen with tempo.'],
+      ['pawn-fork','Pawn fork','Attack two rooks','7k/8/3r1r2/8/4P3/8/8/K7 w - - 0 1','e4e5','Advance the pawn to fork the rooks.','e5 attacks both d6 and f6.'],
+      ['diagonal','Pin','Win the exchange','k7/1r6/8/8/8/8/4B3/K7 w - - 0 1','e2f3','Line up the rook and king along the long diagonal.','Bf3 pins the rook to the king.'],
+    ].map(([id,theme,title,fen,uci,prompt,answer])=>({id,theme,title,fen,line:[uci],objective:'line',prompt:'White to move. '+prompt,answer,hints:['Look at '+uci.slice(0,2)+'.']})),
   ]);
 })();
 
@@ -201,6 +209,10 @@ const Openings = [
     'd4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O',
     'Develop the bishop on the long diagonal and prepare a central pawn break.',
   ],
+  ['Scotch Game','w','e4 e5 Nf3 Nc6 d4 exd4 Nxd4','Challenge e5 with an immediate central break.'],
+  ['English Opening','w','c4 e5 Nc3 Nf6 g3 d5 cxd5 Nxd5 Bg2','Use the long diagonal to pressure the center.'],
+  ['Slav Defense','b','d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4','Support d5 with the c-pawn and develop the king knight.'],
+  ['Nimzo-Indian Defense','b','d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O','Pin the knight to control e4.'],
 ].map(([title, side, san, answer], i) => {
   const board = new Chess();
   return {
@@ -239,6 +251,9 @@ const Endgames = [
     '8/8/8/8/8/pk6/8/1K6 w - - 0 1',
     'Keep the corner in reach. A rook pawn cannot dislodge a king from its promotion square alone.',
   ],
+  ['Two bishops','6k1/8/8/8/4K3/2B2B2/8/8 w - - 0 1','Use adjacent diagonals to drive the king into a corner.'],
+  ['Connected passers','8/8/8/3PP3/3K4/8/7k/8 w - - 0 1','Let the pawns protect one another until the king arrives.'],
+  ['Black rook technique','8/8/7r/4k3/8/2K5/8/8 b - - 0 1','Use the rook to cut off the king, then approach with your own king.'],
 ].map(([title, fen, answer], i) => ({
   id: 'end-' + i,
   title,

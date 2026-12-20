@@ -23,6 +23,7 @@ onmessage = async ({ data: { file, player, issue, filters, month, query, batchSi
         const text = archive.entry(row).search;
         if (!query.every((word) => text.includes(word))) continue;
       }
+      if((filters.minMoves||filters.maxMoves) && !GameDatabase.lengthMatches(await archive.entry(row).readPgn(),filters))continue;
       stats.add(row[6], row[8], row[9], row[10], row[11]);
       if (stats.total <= batchSize) first.push(row);
       else {

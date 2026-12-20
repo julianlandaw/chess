@@ -24,11 +24,13 @@ Board and practice settings include FEN input, board themes, automatic orientati
 
 ## Explore a position with Stockfish
 
-Open **Review** and switch on **Live Stockfish** at any position, including the starting board. The evaluation bar follows the best line. Stockfish shows up to three legal moves, each with a score and a continuation of up to six half-moves. The lines update as the search goes deeper. A positive score favors White and a negative score favors Black, even when you flip the board. For example, `+0.60` favors White by about six tenths of a pawn and `−M1` means Black can force mate in one move.
+Switch on **Live Stockfish** at any position, including the starting board. The evaluation bar follows the best line. Stockfish shows up to three legal moves, each with a score and a continuation of up to six half-moves. The lines update as the search goes deeper. A positive score favors White and a negative score favors Black, even when you flip the board. For example, `+0.60` favors White by about six tenths of a pawn and `−M1` means Black can force mate in one move.
 
-Select a line to try its first move or play another move on the board. Use **Undo line** to step back or **Reset line** to return to the recorded position. Your original game stays unchanged. Switching off live analysis restores any evaluation from the full-game report.
+- In **Play**, selecting a line **plays its first move in your game**. The clock and computer opponent work as usual. The lines are read-only while the computer owns the turn or the game is over.
+- In **Review**, selecting a line starts a variation and keeps the recorded game intact. Use **Undo line** to step back or **Reset line** to return to the recorded position. Live analysis can run alongside **Analyze this game**. Try moves once grading stops or finishes. Switching off live analysis restores the report evaluation.
+- In **Games**, Stockfish follows the **Position (FEN)** field as you edit it. Clear the field to see the Play board. **Progress** shows the paused Play position. Both views are read-only.
 
-Live analysis runs locally while the page is visible and stops when you leave Review. It can run alongside **Analyze this game**, which grades the recorded moves. You can follow the live scores during grading and try moves when grading finishes or you stop it.
+Live analysis runs locally while the page is visible. It starts off, switches off when you change tabs in the app and is unavailable in **Practice**.
 
 ## Find a player’s games
 

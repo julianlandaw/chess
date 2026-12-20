@@ -8,7 +8,7 @@ onmessage = ({ data: { games, target } }) => {
       try {
         const { headers, words } = Rules.mainline(pgn);
         const fen = headers.get('FEN');
-        if (headers.get('Variant') === 'Chess960' || (fen && PositionSearch.parse(fen) !== start)) return -1;
+        if (Rules.chess960(headers) || (fen && PositionSearch.parse(fen) !== start)) return -1;
         return moves.code(words[0]);
       } catch {
         return -1;
@@ -20,7 +20,7 @@ onmessage = ({ data: { games, target } }) => {
   for (let i = 0; i < games.length; i++) {
     try {
       const { headers, words } = Rules.mainline(games[i]);
-      if (headers.get('Variant') === 'Chess960') continue;
+      if (Rules.chess960(headers)) continue;
       const ply = PositionSearch.find(headers.get('FEN') || Rules.start, words, target);
       if (ply >= 0) postMessage({ i, ply, nextMove: moves.code(words[ply]) });
     } catch {

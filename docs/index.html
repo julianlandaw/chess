@@ -7,6 +7,7 @@
     <title>Quiet Knight — Chess Practice</title>
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="enhancements.css" />
+    <link rel="stylesheet" href="study.css" />
   </head>
   <body>
     <header class="app-header">
@@ -42,7 +43,7 @@
           </div>
 
           <div id="board-shell">
-            <div id="evalBar" role="img" hidden><div></div></div>
+            <div id="evalBar" class="eval-bar" role="img" hidden><div></div></div>
             <div
               id="board"
               role="group"
@@ -89,6 +90,33 @@
       </section>
 
       <aside class="side-panel" aria-label="Game information">
+        <section id="liveStockfish" aria-label="Position analysis">
+          <div class="live-heading">
+            <button type="button" id="liveToggle" role="switch" aria-checked="false" aria-controls="livePanel">
+              <span aria-hidden="true"></span>Live Stockfish
+            </button>
+            <span id="liveDepth"></span>
+          </div>
+          <div id="livePanel" hidden>
+            <details class="study-tools" id="engineSettings">
+              <summary>Engine settings</summary>
+              <div class="study-grid">
+                <label>Live lines <select id="pvCount"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+                <label class="check"><input type="checkbox" id="engineArrows" /> Show arrows</label>
+                <label>Live depth <input type="number" id="liveLimit" min="0" max="50" value="0"/></label>
+                <label>Seconds <input type="number" id="liveSeconds" min="0" max="600" value="0" step="0.1"/></label>
+              </div>
+              <small>Zero means unlimited. The first limit reached stops the search.</small>
+            </details>
+            <div id="livePreview" hidden>
+              <div class="eval-bar" role="img" hidden><div></div></div>
+              <div id="liveBoard"></div>
+              <span id="liveSource"></span>
+            </div>
+            <div id="liveLines" role="group" aria-label="Recommended moves and variations"></div>
+            <p id="liveStatus" role="status"></p>
+          </div>
+        </section>
         <section class="tab-panel" id="play-panel">
           <div class="status-card">
             <p class="eyebrow">Position</p>
@@ -151,6 +179,7 @@
             <button id="resign" class="mini-button">Resign</button
             ><button id="draw" class="mini-button">Agree draw</button>
           </div>
+          <button class="text-button" id="retryPosition" hidden>Restart this position</button>
           <details class="practice-settings">
             <summary>Board and practice settings</summary>
             <div class="settings-grid">
@@ -202,7 +231,10 @@
             <button data-training="openings">Openings</button>
             <button data-training="endgames">Endgames</button>
             <button data-training="personal">My mistakes</button>
+            <button data-training="repertoire">My lines</button>
+            <button data-training="studies">Game puzzles</button>
           </div>
+          <label id="dueTools" hidden><input type="checkbox" id="dueOnly"/> Due now only</label>
           <select id="lesson" aria-label="Choose a lesson"></select>
           <div class="puzzle-head">
             <h2 id="puzzle-title"></h2>
@@ -219,28 +251,53 @@
           <div id="puzzle-progress" class="puzzle-progress" aria-label="Practice progress"></div>
         </section>
         <section class="tab-panel review-wrap" id="review-panel" hidden>
-          <section id="liveStockfish" aria-label="Position analysis">
-            <div class="live-heading">
-              <button type="button" id="liveToggle" role="switch" aria-checked="false" aria-controls="livePanel">
-                <span aria-hidden="true"></span>Live Stockfish
-              </button>
-              <span id="liveDepth"></span>
-            </div>
-            <div id="livePanel" hidden>
-              <div id="liveLines" role="group" aria-label="Recommended moves and variations"></div>
-              <p id="liveStatus" role="status"></p>
-            </div>
-          </section>
           <div class="review-hero">
             <h2 id="reviewTitle">Learn from the game</h2>
             <p id="reviewIntro">Review a game, explore alternatives and retry mistakes.</p>
           </div>
+          <div class="study-row">
+            <button class="mini-button" id="playHere">Play from here</button>
+            <button class="mini-button" id="openNotes">Annotate</button>
+          </div>
+          <div id="positionNote"></div>
+          <div class="study-stack" id="studyEditor" hidden>
+            <label id="noteTitle" for="noteText">Position note</label>
+            <textarea id="noteText" rows="3" placeholder="What should you remember here?"></textarea>
+            <div class="study-row">
+              <select id="moveMark" aria-label="Move annotation"></select>
+              <select id="drawColor" aria-label="Drawing color"><option value="G">Green</option><option value="R">Red</option><option value="Y">Yellow</option><option value="B">Blue</option></select>
+              <button id="drawMode" class="mini-button" aria-pressed="false">Draw</button>
+              <button id="eraseShapes" class="mini-button">Clear marks</button>
+            </div>
+            <small>Right-drag an arrow or right-click a square. On touch, choose Draw and tap two squares. Tap the same square twice to highlight it.</small>
+            <div class="study-row">
+              <button id="saveStudy" class="mini-button">Save notes &amp; line</button>
+              <button id="exportStudy" class="mini-button">Annotated PGN ↓</button>
+            </div>
+            <div class="study-row" id="keepEngine"></div>
+            <div id="studyLines"></div>
+            <div class="study-row">
+              <select id="trainSide" aria-label="Repertoire side"><option value="w">Train White</option><option value="b">Train Black</option></select>
+              <button id="saveRepertoire" class="mini-button">Train this line</button>
+              <button id="makeDrill" class="mini-button">Make a puzzle</button>
+            </div>
+            <small role="status" id="noteStatus"></small>
+          </div>
+          <details class="study-tools">
+            <summary>Game analysis settings</summary>
+            <div class="study-grid">
+              <label>Depth <input id="gradeDepth" type="number" min="1" max="35" value="8"/></label>
+              <label>Seconds per position <input id="gradeSeconds" type="number" min="0" max="60" step="0.1" value="0"/></label>
+            </div>
+            <small>Zero seconds uses depth alone. Key mistakes receive a deeper check.</small>
+          </details>
           <button id="analyzeGame" class="primary-button">Analyze this game</button>
           <button id="stopReview" class="text-button" hidden>Stop analysis</button>
           <button id="findReviewPosition" class="text-button">Find this position in Games</button>
           <div id="analysis-progress" role="status"></div>
           <div id="analysis-summary" class="analysis-summary" hidden></div>
           <div id="evalGraph" hidden></div>
+          <div id="criticalMoves" class="study-row"></div>
           <div id="reviewChoice" hidden>
             <p id="reviewFeedback" class="insight" aria-live="polite"></p>
             <div class="inline-actions">
@@ -421,15 +478,44 @@
                   />
                 </div>
                 <small>Rating limits exclude games missing that rating.</small>
+                <div class="study-grid">
+                  <label>White player<input id="whiteName" type="text" placeholder="Name or username"/></label>
+                  <label>Black player<input id="blackName" type="text" placeholder="Name or username"/></label>
+                  <label>From<input id="dateFrom" type="date"/></label>
+                  <label>Through<input id="dateTo" type="date"/></label>
+                  <label>Tournament<input id="eventName" type="text" placeholder="Event"/></label>
+                  <label>ECO prefix<input id="ecoCode" type="text" maxlength="3" placeholder="B90"/></label>
+                  <label>Min moves<input id="minMoves" type="number" min="1"/></label>
+                  <label>Max moves<input id="maxMoves" type="number" min="1"/></label>
+                </div>
+                <small>Dates are inclusive. Partial dates match overlapping periods. Length counts move pairs, including an unfinished pair. Checking lengths in older TWIC files may take longer.</small>
                 <button class="text-button" type="button" id="clearFilters">Clear filters</button>
               </div>
             </details>
             <small role="status" id="filterFeedback"></small>
             <button class="primary-button" id="searchGames" disabled>Search games</button>
           </form>
+          <details class="study-tools" id="queryTools">
+            <summary>Saved searches &amp; downloads</summary>
+            <div class="study-stack">
+              <label>Search name<input type="text" id="queryName" maxlength="80" placeholder="e.g. Sicilian, 2400+"/></label>
+              <button id="rememberSearch" class="mini-button">Save current filters</button>
+              <select id="savedSearch" aria-label="Saved searches"></select>
+              <div class="study-row">
+                <button class="mini-button" id="reuseSearch">Load filters</button>
+                <button class="mini-button" id="forgetSearch">Remove</button>
+              </div>
+              <small>Completed account downloads are reused for 24 hours on this device. Refresh bypasses the saved data.</small>
+              <div class="study-row">
+                <button class="mini-button" id="refreshSearch">Refresh search</button>
+                <button class="mini-button" id="clearCache">Clear downloads</button>
+              </div>
+              <small role="status" id="queryStatus"></small>
+            </div>
+          </details>
           <details id="pgnTools">
-            <summary>Import a PGN</summary>
-            <label for="pgnInput">Paste one game or choose a file</label>
+            <summary>Import games</summary>
+            <label for="pgnInput">Paste a PGN or choose a multi-game file</label>
             <textarea
               id="pgnInput"
               rows="4"
@@ -437,10 +523,20 @@
               spellcheck="false"
             ></textarea>
             <input type="file" id="pgnFile" accept=".pgn,.txt" aria-label="Open a PGN file" />
+            <div class="study-stack"><label>Collection <input id="importCollection" list="collectionNames" placeholder="Optional folder" maxlength="80"/></label></div>
             <button type="button" id="importPgn" class="primary-button">Import and review</button>
           </details>
           <p id="importFeedback" role="status"></p>
           <button class="text-button" id="downloadCurrent">Download current PGN</button>
+          <details class="study-tools">
+            <summary>Library backup &amp; restore</summary>
+            <div class="study-stack">
+              <button id="exportLibrary" class="mini-button">All saved games · PGN ↓</button>
+              <button id="backupLibrary" class="mini-button">Back up games, settings &amp; progress ↓</button>
+              <label>Restore a Quiet Knight backup<input id="restoreLibrary" type="file" accept=".json"/></label>
+              <small id="backupStatus" role="status">Backup includes your notes and analysis. Database files and download caches stay separate.</small>
+            </div>
+          </details>
         </section>
         <section class="tab-panel games-wrap" id="progress-panel" hidden>
           <p class="eyebrow">Practice log</p>
@@ -456,6 +552,7 @@
         </div>
         <div id="onlineGames" hidden>
           <div id="searchSummary" hidden></div>
+          <div class="study-row" id="explorer"></div>
           <input
             type="search"
             id="gameFilter"
@@ -463,11 +560,52 @@
             placeholder="Player, event, year or ECO"
           />
           <div id="searchResults"></div>
+          <div class="study-row">
+            <button class="mini-button" id="exportResults" disabled>Download matching PGNs</button>
+            <button class="mini-button" id="stopExport" hidden>Cancel export</button>
+            <small id="exportStatus" role="status"></small>
+          </div>
+        </div>
+        <div id="libraryTools" class="study-stack">
+          <div class="study-grid">
+            <label>Search saved games<input type="search" id="localQuery" placeholder="Players, event, ECO…"/></label>
+            <label>Collection<select id="localCollection"><option value="">All collections</option></select></label>
+          </div>
+          <details class="study-tools"><summary>Find a position or create a collection</summary>
+            <div class="study-stack">
+              <label>Position (FEN)<input id="localFen" placeholder="Any position"/></label>
+              <div class="study-row">
+                <button class="mini-button" id="localPlay">Use Play</button>
+                <button class="mini-button" id="localReview">Use Review</button>
+                <button class="mini-button" id="resetLocal">Clear filters</button>
+              </div>
+              <div class="study-row"><label>New collection<input id="newCollection" maxlength="80"/></label>
+              <button class="mini-button" id="createCollection">Create</button></div>
+            </div>
+          </details>
+          <datalist id="collectionNames"></datalist>
+          <small id="libraryCount" role="status"></small>
         </div>
         <div id="saved-games"></div>
       </section>
     </main>
 
+    <dialog id="playDialog" aria-labelledby="playTitle">
+      <form id="playForm" class="study-stack">
+        <h2 id="playTitle">Play from here</h2>
+        <div id="playPreview"></div>
+        <label>Play as <select id="playSide"><option value="w">White</option><option value="b">Black</option></select></label>
+        <label>Computer strength <select id="playLevel"></select></label>
+        <label>Clock <select id="playTime"></select></label>
+        <div class="study-row" id="playCustom" hidden>
+          <label>Seconds <input id="playSeconds" type="number" min="0" step="0.001" value="300"/></label>
+          <label>Increment <input id="playBonus" type="number" min="0" step="0.001" value="0"/></label>
+        </div>
+        <small id="playError" role="status"></small>
+        <div class="study-row"><button class="text-button" type="button" id="cancelPlay">Cancel</button>
+        <button class="primary-button" type="submit">Start game</button></div>
+      </form>
+    </dialog>
     <dialog id="clockDialog" aria-labelledby="clockTitle">
       <form id="clockForm">
         <h2 id="clockTitle">Custom clock</h2>
@@ -517,8 +655,10 @@
     </dialog>
     <script src="chess.js"></script>
     <script src="storage.js"></script>
+    <script src="vault.js"></script>
     <script src="clock.js"></script>
     <script src="game.js"></script>
+    <script src="notation.js"></script>
     <script src="puzzles.js"></script>
     <script src="engine-controller.js"></script>
     <script src="analysis.js"></script>
@@ -529,6 +669,8 @@
     <script src="positions.js"></script>
     <script src="twic.js"></script>
     <script src="game-search.js"></script>
+    <script src="study.js"></script>
+    <script src="live-stockfish.js"></script>
     <script src="review.js"></script>
     <script src="library.js"></script>
     <script src="app.js"></script>

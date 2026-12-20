@@ -286,31 +286,56 @@ button.move:hover {
   border-radius: 7px;
   overflow-wrap: anywhere;
 }
-#evalBar {
+.eval-bar {
   display: flex;
   align-items: flex-end;
-  position: absolute;
   width: 12px;
-  left: -20px;
-  top: 9px;
-  bottom: 9px;
   border-radius: 4px;
   background: #111410;
   border: 1px solid #485144;
   overflow: hidden;
 }
-#evalBar div {
+#evalBar {
+  position: absolute;
+  left: -20px;
+  top: 9px;
+  bottom: 9px;
+}
+.eval-bar div {
   width: 100%;
   background: #f4f0df;
   transition: height 0.16s;
 }
-.flipped #evalBar {
+.flipped .eval-bar {
   align-items: flex-start;
 }
 #liveStockfish {
-  margin-bottom: 15px;
-  padding-bottom: 12px;
+  padding: 12px 20px;
   border-bottom: 1px solid var(--line);
+}
+#livePreview {
+  display: grid;
+  grid-template-columns: 9px 160px;
+  gap: 6px;
+  justify-content: center;
+  margin: 4px 0 12px;
+}
+#livePreview .eval-bar {
+  width: 100%;
+}
+#liveBoard {
+  grid-column: 2;
+}
+#liveSource {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+@media (min-width: 861px) {
+  body[data-tab='progress'] #livePreview {
+    display: none;
+  }
 }
 .live-heading,
 #liveToggle {
@@ -361,6 +386,7 @@ button.move:hover {
   display: grid;
   grid-template-rows: repeat(var(--line-count), minmax(52px, auto));
   gap: 4px;
+  scroll-margin-bottom: 6px;
 }
 .live-line {
   display: grid;
@@ -630,7 +656,8 @@ button.move:hover {
     left: 1px;
     width: 7px;
   }
-  body[data-tab='review'] #board-shell {
+  body[data-tab='review'] #board-shell,
+  body:has(#liveToggle[aria-checked='true']) #board-shell {
     padding-left: 12px;
   }
   body:is([data-tab='games'], [data-tab='progress']) .board-column {
@@ -710,6 +737,9 @@ button.move:hover {
   body:is([data-tab='puzzles'], [data-tab='review']) .board-size-control {
     display: none;
   }
+  #liveStockfish {
+    padding: 8px 14px;
+  }
   .puzzle-wrap,
   .review-wrap,
   .games-wrap {
@@ -730,6 +760,11 @@ button.move:hover {
   }
   .status-card {
     padding: 16px;
+  }
+}
+@media (max-width: 360px) {
+  body[data-tab='play'] .board-actions .text-button {
+    padding-inline: 5px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

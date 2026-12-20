@@ -52,12 +52,25 @@ const Rules = (() => {
     return game;
   }
 
-  function outcome(game) {
+  function positionKey(game) {
+    const fields = game.fen().split(' ').slice(0, 4);
+    if (fields[3] !== '-' && !game.moves({verbose:true}).some(m => m.flags.includes('e'))) fields[3]='-';
+    return fields.join(' ');
+  }
+  function occurrences(keys) {
+    return keys.reduce((n,k)=>n+Number(k===keys.at(-1)),0);
+  }
+  // Play automatically claims available draws. A recorded line may legally
+  // continue past a claim. Only the current position can be repeated here.
+  function outcome(game, count = 1, claim = true) {
     if (game.in_checkmate()) return { result: win(other(game.turn())), reason: 'Checkmate' };
     if (game.in_stalemate()) return { result: draw, reason: 'Stalemate' };
     if (game.insufficient_material()) return { result: draw, reason: 'Insufficient material' };
-    if (game.in_threefold_repetition()) return { result: draw, reason: 'Threefold repetition' };
-    if (game.in_draw()) return { result: draw, reason: 'Fifty-move rule' };
+    if (count>=5) return {result:draw,reason:'Fivefold repetition'};
+    const half=Number(game.fen().split(' ')[4]);
+    if (half>=150) return {result:draw,reason:'Seventy-five-move rule'};
+    if (claim && count>=3) return { result: draw, reason: 'Threefold repetition' };
+    if (claim && half>=100) return { result: draw, reason: 'Fifty-move rule' };
     return null;
   }
   function label(end) {
@@ -108,30 +121,43 @@ const Rules = (() => {
     };
   }
 
-  function parse(text, fallback = start) {
+  function chess960(headers) {
+    return /^(chess960|fischerrandom(chess)?)$/i.test((headers.get('Variant')||'').replace(/[\s-]/g,''));
+  }
+  function parse(text, fallback = start, imported = false) {
     const { headers, words, result } = mainline(text);
+    if(chess960(headers)) throw Error('This game uses Chess960. Review supports standard chess.');
     const game = position(headers.get('FEN') || fallback);
     const startFen = game.fen();
     const moves = [];
+    const keys=[positionKey(game)];
     for (const word of words) {
       const m = word.length < 24 && game.move(word);
       if (!m) throw Error('Illegal move at half-move ' + (moves.length + 1) + '.');
       moves.push(m);
+      keys.push(positionKey(game));
     }
-    let end = outcome(game);
+    let end = outcome(game,occurrences(keys),result===draw || (!imported && result==='*'));
     if (end && result !== '*' && end.result !== result)
       throw Error('The PGN result conflicts with the final position.');
     if (!end && result !== '*') end = { result, reason: 'Recorded result' };
     const tags = [...headers].filter(([name]) => !['Result', 'SetUp', 'FEN'].includes(name));
-    return { game, startFen, moves, end, tags };
+    return { game, startFen, moves, end, tags, keys };
   }
 
-  function timeline(startFen, moves) {
+  function timeline(startFen, moves, claimFinal=true) {
     const board = position(startFen);
-    const positions = [{ fen: board.fen(), turn: board.turn(), end: outcome(board) }];
+    const positions = [];
+    const counts=new Map();
+    function record(){
+      const key=positionKey(board),count=(counts.get(key)||0)+1;
+      counts.set(key,count);
+      positions.push({fen:board.fen(),turn:board.turn(),key,end:outcome(board,count,claimFinal && positions.length===moves.length)});
+    }
+    record();
     for (const move of moves) {
       if (!board.move(move)) throw Error('Cannot reconstruct the game.');
-      positions.push({ fen: board.fen(), turn: board.turn(), end: outcome(board) });
+      record();
     }
     return positions;
   }
@@ -156,6 +182,9 @@ const Rules = (() => {
     move,
     number,
     position,
+    positionKey,
+    occurrences,
+    chess960,
     outcome,
     label,
     mainline,
@@ -167,8 +196,11 @@ const Rules = (() => {
 
 class GameSession {
   constructor(data = {}) {
-    Object.assign(this, Rules.parse(data.pgn || '', data.startFen || Rules.start));
-    this.id = data.id || Date.now();
+    Object.assign(this, Rules.parse(data.pgn || '', data.startFen || Rules.start, data.imported));
+    this.id = data.id || GameSession.newId();
+    this.parentId=data.parentId;
+    this.collection=data.collection || '';
+    this.study=data.study || (data.imported && data.pgn ? Notation.read(data.pgn,this) : undefined);
     this.imported = !!data.imported;
     this.mode = data.mode === 'local' ? 'local' : 'computer';
     this.color = data.color === 'b' ? 'b' : 'w';
@@ -186,6 +218,19 @@ class GameSession {
       this.end = { result: data.result.startsWith('White') ? '1-0' : '0-1', reason: 'Time' };
     this.redo = [];
     this.paused = this.computerTurn && !!data.paused;
+  }
+  static newId(){
+    return globalThis.crypto?.randomUUID?.() || Date.now()+'-'+Math.random().toString(36).slice(2);
+  }
+  branch(){
+    this.parentId=this.id;
+    this.id=GameSession.newId();
+    this.imported=false;
+    this.study=undefined;
+    this.tags=this.tags.filter(([name])=>!['Termination','PlyCount','TimeControl'].includes(name));
+  }
+  get boardEnd(){
+    return Rules.outcome(this.game,Rules.occurrences(this.keys), !this.imported || this.end?.result===Rules.draw);
   }
   get computerTurn() {
     return !this.end && this.mode === 'computer' && this.game.turn() !== this.color;
@@ -219,6 +264,9 @@ class GameSession {
     return {
       ...this.options,
       id: this.id,
+      parentId:this.parentId,
+      collection:this.collection,
+      study:this.study,
       imported: this.imported,
       startFen: this.startFen,
       pgn: this.pgn,
@@ -251,8 +299,9 @@ class GameSession {
     if (!m) return null;
     this.clock.moved(m.color);
     this.moves.push(m);
+    this.keys.push(Rules.positionKey(this.game));
     this.redo = [];
-    this.end = Rules.outcome(this.game);
+    this.end = Rules.outcome(this.game, Rules.occurrences(this.keys));
     if (this.end) this.clock.pause();
     else this.clock.start(now);
     return m;
@@ -263,6 +312,7 @@ class GameSession {
     do {
       this.redo.push({ move: this.moves.pop(), time: this.clock.rollback(), end: this.end });
       this.game.undo();
+      this.keys.pop();
       this.end = null;
     } while (this.computerTurn && this.moves.length);
     this.paused = this.computerTurn;
@@ -273,6 +323,7 @@ class GameSession {
       const entry = this.redo.pop();
       if (!entry) break;
       this.moves.push(this.game.move(entry.move));
+      this.keys.push(Rules.positionKey(this.game));
       this.clock.replay(entry.time);
       this.end = entry.end;
     } while (this.computerTurn && this.redo.length);

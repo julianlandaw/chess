@@ -1,16 +1,14 @@
 // Counters do not change legal moves. An en passant square only matters when
 // the side to move has a legal capture there.
 const PositionSearch = (() => {
-  function key(board) {
-    const fields = board.fen().split(' ').slice(0, 4);
-    if (fields[3] !== '-' && !board.moves({ verbose: true }).some((m) => m.flags.includes('e')))
-      fields[3] = '-';
-    return fields.join(' ');
-  }
-  function parse(text) {
+  const key = Rules.positionKey;
+  function readBoard(text) {
     let fen = text.trim();
     if (fen.split(/\s+/).length === 4) fen += ' 0 1';
-    return key(Rules.position(fen));
+    return Rules.position(fen);
+  }
+  function parse(text) {
+    return key(readBoard(text));
   }
   // Same byte order as tools/positions.cpp. Only computed once per search.
   function fingerprint(target) {
@@ -91,5 +89,5 @@ const PositionSearch = (() => {
     }
     return true;
   }
-  return { key, parse, fingerprint, moveTable, find, accepts };
+  return { key, parse, readBoard, fingerprint, moveTable, find, accepts };
 })();

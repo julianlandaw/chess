@@ -125,7 +125,7 @@ class TwicArchive {
     return PositionSearch.accepts(
       { result: row[6], whiteElo: row[8], blackElo: row[9], side: row[10] },
       filters,
-    );
+    ) && GameDatabase.matches({white:row[1],black:row[2],event:row[3],date:row[4],eco:row[7]}, filters);
   }
 
   // Each group stores 65,536 bucket offsets, 8-byte postings in game ID order
@@ -205,6 +205,7 @@ class TwicArchive {
     return {
       id: 'twic-' + issue + '-' + (number + 1),
       key,
+      white,black,event,date,eco,
       whiteElo,
       blackElo,
       side,
@@ -256,7 +257,8 @@ function bindTwic() {
       state.archive = archive;
       for (const n of archive.issues) {
         const count = archive.index.weeks[n][0];
-        issue.append(new Option(n + ' · ' + count.toLocaleString() + ' games', n));
+        const latest = n === archive.issues[0] ? 'Latest · ' : '';
+        issue.append(new Option(latest + n + ' · ' + count.toLocaleString() + ' games', n));
       }
       status.textContent =
         archive.count.toLocaleString() +
@@ -273,7 +275,6 @@ function bindTwic() {
     const query = input.value.trim();
     const archive = state.archive;
     options.replaceChildren();
-    updateIssueLabel();
     if (!archive || query.length < 2) return;
     timer = setTimeout(async () => {
       try {
@@ -286,15 +287,5 @@ function bindTwic() {
       }
     }, 180);
   };
-  function updateIssueLabel() {
-    const filtered = [...$('gameFilters').querySelectorAll('input,select')].some((el) => el.value.trim());
-    issue.options[0].textContent =
-      filtered || input.value.trim()
-        ? 'All issues'
-        : state.archive
-          ? 'Latest issue · ' + state.archive.issues[0]
-          : 'Latest issue';
-  }
-  $('gameFilters').addEventListener('input', updateIssueLabel);
   return state;
 }

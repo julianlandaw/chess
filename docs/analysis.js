@@ -83,15 +83,16 @@ const Analysis = (() => {
     };
   }
 
-  async function review(session, engine, progress) {
+  async function review(session, engine, progress,{depth=8,moveTime=0}={}) {
     const moves = session.moves.slice(),
-      positions = Rules.timeline(session.startFen, moves);
+      positions = Rules.timeline(session.startFen, moves,!!session.boardEnd);
     const sequence = moves.map(Rules.uci);
     const values = [];
     async function search(i, deep = false) {
       const pos = positions[i];
       if (pos.end) return { score: evaluation(pos), deep: true };
-      const result = await engine.analyze(pos.fen, deep ? 11 : 8, 1, 20, {
+      const result = await engine.analyze(pos.fen, depth+(deep?3:0), 1, 20, {
+        moveTime,
         startFen: session.startFen,
         moves: sequence.slice(0, i),
       });

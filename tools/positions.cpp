@@ -2,6 +2,7 @@
 // chess.hpp v0.9.12 (MIT), Disservin/chess-library e6ef6b7a54a38534864f4cdafe8354162cd3e23e.
 #include "vendor/chess.hpp"
 #include <algorithm>
+#include <cctype>
 #include <iostream>
 #include <vector>
 
@@ -82,6 +83,17 @@ bool replay(string_view pgn, std::vector<Entry>& keys, uint16_t& opening) {
     return keys.size() > 1;
 }
 
+bool chess960(string_view pgn) {
+    auto tags = pgn.substr(0, pgn.find("\n\n"));
+    auto start = tags.find("[Variant ");
+    if (start == string_view::npos) return false;
+    auto value = tags.substr(start, tags.find(']',start)-start);
+    std::string label;
+    for (unsigned char c : value)
+        if (std::isalnum(c)) label += char(std::tolower(c));
+    return label == "variantchess960" || label == "variantfischerrandom" || label == "variantfischerrandomchess";
+}
+
 int main() {
     std::ios_base::sync_with_stdio(false);
     std::cin.tie(nullptr);
@@ -97,7 +109,7 @@ int main() {
         string_view pgn(record);
         pgn.remove_prefix(pgn.find('\n') + 1);
         openings.push_back(0);
-        if (pgn.find("[Variant \"Chess960\"]") != string_view::npos) {
+        if (chess960(pgn)) {
             ++variants;
             continue;
         }

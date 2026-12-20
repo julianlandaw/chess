@@ -9,6 +9,7 @@ class Practice {
       .querySelectorAll('[data-training]')
       .forEach((btn) => (btn.onclick = () => this.choose(btn.dataset.training)));
     $('lesson').onchange = () => this.load(Number($('lesson').value));
+    $('dueOnly').onchange=()=>this.load(0,true);
     $('nextPuzzle').onclick = () => this.load(this.index + 1);
     $('retryPuzzle').onclick = () => this.load(this.index);
     $('showPuzzle').onclick = () => this.show();
@@ -31,11 +32,16 @@ class Practice {
     this.cancel();
     if (window.innerWidth <= 860 && $('board').getBoundingClientRect().top < 0)
       $('board-group').scrollIntoView({ block: 'start' });
+    const scheduled=this.mode==='personal'||this.mode==='studies';
+    $('dueTools').hidden=!scheduled;
+    const drills=Library.list('drills').filter(d=>!$('dueOnly').checked||d.due<=Date.now()).sort((a,b)=>a.due-b.due);
     const decks = {
       tactics: QK_PUZZLES,
       openings: Openings,
       endgames: Endgames,
-      personal: Library.list('drills').sort((a, b) => a.due - b.due),
+      personal: drills.filter(d=>!d.imported),
+      studies: drills.filter(d=>d.imported),
+      repertoire:Library.list('repertoire'),
     };
     if (refresh || this.deckMode !== this.mode || index >= this.deck.length) {
       this.deck = decks[this.mode];
@@ -49,6 +55,7 @@ class Practice {
     this.busy = this.done = false;
     this.highlight = null;
     this.hints = 0;
+    this.attempted=false;
     this.feedback =
       this.item?.objective === 'endgame'
         ? this.item.answer
@@ -89,6 +96,11 @@ class Practice {
     $('puzzle-theme').textContent = p?.theme || 'Personal practice';
     $('puzzle-prompt').textContent =
       p?.prompt || 'Analyze a game in Review to turn key mistakes into practice positions.';
+    if(!p){
+      $('puzzle-title').textContent=this.mode==='repertoire'?'No saved lines':'No exercises due';
+      $('puzzle-prompt').textContent=this.mode==='personal'?'Analyze one of your games to practice mistakes.':
+        'In Review, choose Annotate and save a line or create a puzzle.';
+    }
     $('lessonMoves').textContent = moves.map((m) => m.san).join(' ');
     $('puzzle-feedback').textContent =
       this.feedback ||
@@ -133,11 +145,11 @@ class Practice {
     this.highlight = null;
     this.feedback = detail;
     this.state = success ? 'success' : 'error';
-    if (success && this.mode !== 'personal') {
+    if (success && !['personal','studies'].includes(this.mode)) {
       this.solved.add(this.item.id);
       Library.write('solved', [...this.solved]);
     }
-    if (this.mode === 'personal') {
+    if (this.mode === 'personal'||this.mode==='studies') {
       Library.practice(this.item.id, success);
       this.item.due = success ? Date.now() + 86400000 : 0;
     }
@@ -165,6 +177,15 @@ class Practice {
     const m = this.game.move(input);
     if (!m) return;
     const mate = this.game.in_checkmate();
+    if(!this.attempted){
+      const data=Library.read('training',{});
+      const topic=item.objective==='retry'?item.title:item.theme;
+      const record=data[topic]??={tries:0,correct:0};
+      record.tries++;
+      if((accepted||mate)&&!this.hints&&!this.endgame)record.correct++;
+      if(!this.endgame)Library.write('training',data);
+      this.attempted=true;
+    }
     if (!accepted && !mate) {
       this.game.undo();
       this.state = 'error';
@@ -176,7 +197,7 @@ class Practice {
           (alternative ? m.san + ' follows the ' + alternative.title + '. ' : m.san + ' leaves this line. ') +
           item.answer;
       }
-      if (this.mode === 'personal') Library.practice(item.id, false);
+      if (this.mode === 'personal'||this.mode==='studies') Library.practice(item.id, false);
       playSound('error');
       this.render();
       return;
