@@ -33,9 +33,15 @@ Open **Games** and select the arrow beside a database. All four start closed. Op
 | [Chess.com](https://www.chess.com/news/view/published-data-api) | Exact username such as `hikaru` | Start with the latest available month and pick another month from the menu. |
 | [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) | Exact username such as `DrNykterstein` | The latest 20 games load first. Use **Load older games** for another batch. |
 
-Results list White first. Filter the loaded games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you close the database, reload or submit another search.
+Results list White first. Filter the games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you close the database, reload or submit another search.
 
 Account searches send the username to the selected site. Historical searches download PGNs from GitHub on demand. Filtering runs locally. A source can be unavailable, rate limited or blocked in some browsers. If an account search fails, follow **Open player archive** and import a single PGN from the site.
+
+### Read the game summary
+
+The summary above the games updates as you filter. It covers all matching pages. The bar shows White wins, draws and Black wins. When the searched player’s side is known, you also see wins, draws and losses from that player’s perspective across both colors. A score counts a win as one point and a draw as half a point. Percentages exclude games with no recorded result. Each side’s average uses only the ratings available for that side.
+
+TWIC counts matches across the entire selected archive or issue in the background. Totals marked **so far** are still being calculated. Loading more TWIC matches leaves the completed summary unchanged. For online sources the summary covers the loaded Lichess batches, the selected Chess.com month or the chosen historical collection.
 
 ### Search by position, rating or color
 
@@ -55,7 +61,7 @@ Mark Crowther publishes [weekly PGN downloads](https://theweekinchess.com/twic) 
 3. Search for a surname such as `Carlsen` or a FIDE ID such as `1503014`. The suggestions show game counts. Select a suggestion to narrow the search to one player record. Type an opponent, event, year or ECO code in the results filter.
 4. To browse a week, leave the player and position blank and choose an issue. **Download week PGN** exports the full week for import into ChessBase, even when the screen is filtered. With no player or filters, the newest issue opens by default.
 
-Position searches skip Chess960 and games the indexer cannot replay. Player and week searches still include those records. Position queries and archive-wide rating or result searches load up to 500 matches at a time, newest issue first. Choose **Load more matches** to continue. For older database files, rebuild the browser copy to enable positions, ratings and player colors.
+Position searches skip Chess960 and games the indexer cannot replay. Player and week searches still include those records. Position queries and archive-wide rating or result searches display up to 500 matches at a time, newest issue first. Choose **Load more matches** to continue. The text filter also searches matches beyond that batch. For older database files, rebuild the browser copy to enable positions, ratings and player colors.
 
 The index groups spelling variants by FIDE ID. When an ID is missing it groups by recorded name, so two people may share a record and one player may have several records. The archive retains each published appearance, including incomplete games and repeated scores. Review and Save validate each selected game using the standard PGN importer. For Chess960 or a score without playable moves, choose **Download original PGN** to open the record elsewhere.
 

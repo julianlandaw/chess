@@ -57,6 +57,11 @@ function gameResult(item, saved) {
   return card;
 }
 
+function resultWords() {
+  const text = GameDatabase.normalize($('gameFilter').value.trim());
+  return text ? text.split(/\s+/) : [];
+}
+
 // Each search owns its request, pagination and error state.
 class GameResults {
   constructor({ source, label, player, archive, issue, filters }) {
@@ -74,9 +79,11 @@ class GameResults {
     this.heading.append(element('h3', '', player ? label + ' · ' + player : label));
     this.status = element('p', '');
     this.status.setAttribute('role', 'status');
+    this.summary = element('section', 'game-stats');
+    this.summary.setAttribute('aria-label', 'Game summary');
     this.list = element('div', '');
     this.pages = element('div', 'result-pages');
-    this.section.append(this.heading, this.status, this.list, this.pages);
+    this.section.append(this.heading, this.summary, this.status, this.list, this.pages);
     $('searchResults').append(this.section);
   }
 
@@ -84,7 +91,7 @@ class GameResults {
     const { signal } = this.controller;
     signal.throwIfAborted();
     const candidates = games.filter((game) => {
-      if (this.filters.side) game.side = GameDatabase.playerSide(game, this.player, this.source);
+      game.side = GameDatabase.playerSide(game, this.player, this.source);
       return PositionSearch.accepts(game, this.filters);
     });
     if (!this.filters.position || !candidates.length) {
@@ -100,6 +107,7 @@ class GameResults {
         worker.onmessage = ({ data }) => {
           if (data.done) resolve();
           else if (data.scanned) {
+            if (data.scanned % 100 === 0) this.render();
             this.status.textContent = 'Checking positions · ' + data.scanned + ' of ' + candidates.length;
           } else {
             const match = candidates[data.i];
@@ -117,26 +125,71 @@ class GameResults {
     }
   }
 
+  appendRows(rows) {
+    for (const row of rows) {
+      const game = this.archive.entry(row);
+      game.target = this.filters.position;
+      this.games.push(game);
+    }
+  }
+
   async loadMatches() {
-    if (!this.iterator) {
-      this.iterator = this.filters.position
-        ? this.archive.positionGames(this.player, this.issue, this.filters, this.controller.signal)
-        : this.archive.filteredWeeks(this.filters, this.controller.signal);
-      this.heading.firstChild.textContent = ['TWIC', this.issue || 'All issues', this.player]
-        .filter(Boolean)
-        .join(' · ');
+    const batchSize = 500;
+    const { signal } = this.controller;
+    if (this.extraKeys?.length) {
+      const keys = this.extraKeys.subarray(0, batchSize);
+      this.appendRows(await this.archive.rowsForKeys(keys, signal));
+      this.extraKeys = this.extraKeys.subarray(keys.length);
+      return;
     }
-    // A common opening can match millions of games. Keep the cursor at the
-    // next result so the next batch never has to re-read previous issues.
-    for (let i = 0; i < 500; i++) {
-      const next = this.pending || (await this.iterator.next());
-      this.pending = null;
-      if (next.done) return;
-      next.value.target = this.filters.position;
-      this.games.push(next.value);
+    this.heading.firstChild.textContent = ['TWIC', this.issue || 'All issues', this.player]
+      .filter(Boolean)
+      .join(' · ');
+    this.fullScan = true;
+    const query = resultWords();
+    if (query.length) {
+      // Wait for a pause in typing before starting another archive scan.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      signal.throwIfAborted();
     }
-    const next = await this.iterator.next();
-    if (!next.done) this.pending = next;
+    const worker = new Worker('twic-worker.js');
+    let abort;
+    try {
+      await new Promise((resolve, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort);
+        worker.onerror = () =>
+          reject(Error('Could not scan the TWIC archive. Open the site over HTTP or HTTPS.'));
+        worker.onmessage = ({ data }) => {
+          if (data.error) return reject(Error(data.error));
+          this.archiveStats = data.stats;
+          this.appendRows(data.rows);
+          if (data.keys) {
+            this.extraKeys = data.keys;
+            // Small unfiltered searches can be refined entirely in memory.
+            this.fullScan = Boolean(query.length || data.keys.length);
+            resolve();
+          } else if (data.rows.length) this.render();
+          else this.showStats(this.archiveStats);
+        };
+        worker.postMessage({
+          file: this.archive.file,
+          player: this.player,
+          issue: this.issue,
+          filters: this.filters,
+          query,
+          batchSize,
+        });
+      });
+    } finally {
+      signal.removeEventListener('abort', abort);
+      worker.terminate();
+    }
+  }
+
+  showStats(stats) {
+    const partial = (this.loading || !!this.error) && !this.extraKeys;
+    renderGameStats(this.summary, stats, partial, this.source === 'lichess' && !!this.until);
   }
 
   async load(olderFrom = 0) {
@@ -234,9 +287,13 @@ class GameResults {
   }
 
   render(olderFrom = 0) {
-    const query = GameDatabase.normalize($('gameFilter').value.trim()).split(/\s+/);
-    const matches = this.games.filter((g) => query.every((word) => g.search.includes(word)));
+    const query = resultWords();
+    const matches =
+      this.fullScan || !query.length
+        ? this.games
+        : this.games.filter((g) => query.every((word) => g.search.includes(word)));
     const count = matches.length;
+    this.showStats(this.fullScan && this.archiveStats ? this.archiveStats : new GameStats(matches));
     const perPage = 5;
     if (olderFrom && count > olderFrom) this.page = Math.floor(olderFrom / perPage);
     const first = this.page * perPage;
@@ -257,7 +314,7 @@ class GameResults {
               last +
               ' of ' +
               count +
-              (this.pending ? ' loaded games' : count === 1 ? ' game' : ' games'));
+              (this.extraKeys?.length ? ' loaded games' : count === 1 ? ' game' : ' games'));
     if (this.error && ['lichess', 'chesscom'].includes(this.source)) {
       const link = element('a', '', 'Open player archive');
       link.href =
@@ -304,7 +361,8 @@ class GameResults {
         }),
       );
     if (this.until && !this.loading) this.pages.append(button('Load older games', () => this.load(count)));
-    if (this.pending && !this.loading) this.pages.append(button('Load more matches', () => this.load(count)));
+    if (this.extraKeys?.length && !this.loading)
+      this.pages.append(button('Load more matches', () => this.load(count)));
   }
 }
 
@@ -400,8 +458,16 @@ function bindGameSearch() {
   const sources = document.querySelectorAll('#gameSearch .database-choice');
   const twic = bindTwic();
   const readFilters = bindFilters();
-  let results;
+  let results, currentSearch;
   for (const name of GameDatabase.collections) $('collections').append(new Option(name, name));
+
+  function runSearch(search) {
+    results?.controller.abort();
+    $('searchResults').replaceChildren();
+    currentSearch = search;
+    results = new GameResults(search);
+    results.load();
+  }
 
   function updateSource(opened) {
     // Also enforce a single open panel in browsers without named details groups.
@@ -413,7 +479,7 @@ function bindGameSearch() {
     $('searchGames').disabled = !active;
     if (results && results.source !== active?.dataset.source) {
       results.controller.abort();
-      results = null;
+      results = currentSearch = null;
       $('searchResults').replaceChildren();
       $('toggleLibrary').hidden = true;
       showLibrary(true);
@@ -457,20 +523,18 @@ function bindGameSearch() {
         return;
       }
     }
-    results?.controller.abort();
     $('importFeedback').textContent = '';
-    $('searchResults').replaceChildren();
     $('gameFilter').value = '';
     $('toggleLibrary').hidden = false;
     showLibrary(false);
     showFilters(filters);
-    results = new GameResults(search);
-    results.load();
+    runSearch(search);
     if (window.innerWidth <= 860 || $('gameBrowser').getBoundingClientRect().top < 0)
       $('gameBrowser').scrollIntoView({ block: 'start' });
   };
   $('gameFilter').oninput = () => {
     if (!results) return;
+    if (results.fullScan) return runSearch(currentSearch);
     results.page = 0;
     results.render();
   };

@@ -40,11 +40,23 @@ def build(output):
         assert index_issue(db, 920, zip_path) == 65
         assert index_issue(db, 920, zip_path) == 0
         index_players(db)
+        # Five draws sit beyond the first 500 results in newest-first searches.
+        with zipfile.ZipFile(zip_path, 'w') as z:
+            scores = []
+            for i in range(505):
+                pgn = game('Rook,R', 'Knight,N', 60001, 60002, 2013, i + 1)
+                pgn = pgn.replace('e4 e5', 'd4 d5').replace('2395', '1900')
+                if i < 5:
+                    pgn = (pgn.replace('Quiet Knight Open', 'Spring Finals').replace('1-0', '1/2-1/2')
+                           .replace('2280', '2000').replace('1900', '?'))
+                scores.append(pgn)
+            z.writestr('c.pgn', '\n\n'.join(scores))
+        assert index_issue(db, 921, zip_path) == 505
         with zipfile.ZipFile(zip_path, 'w') as z:
             z.writestr('b.pgn', game('Bishop,B', 'Cafe,Alice', 54321, 12345, 2026, 1))
         assert index_issue(db, 1675, zip_path) == 1
         assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
-        assert db.execute('SELECT count(*) FROM scores').fetchone() == (3,)
+        assert db.execute('SELECT count(*) FROM scores').fetchone() == (11,)
         assert db.execute("SELECT count(*) FROM games WHERE white_key='12345' OR black_key='12345'").fetchone() == (66,)
         with output.open('wb') as stream:
             export(db, stream, Path(d) / 'index')

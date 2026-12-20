@@ -86,6 +86,11 @@ class TwicArchive {
       const rows = await this.page(this.index.weeks[selected][1]);
       return { label: 'TWIC ' + selected, games: rows.map((row) => this.entry(row)) };
     }
+    const { label, rows } = await this.playerRows(input, issue, signal);
+    return { label, games: rows.map((row) => this.entry(row)) };
+  }
+
+  async playerRows(input, issue, signal) {
     const hits = await this.candidates(input);
     if (!hits.length) throw Error('No player found. Try a surname or FIDE ID with at least two characters.');
     if (hits.length > 40 || hits.reduce((n, h) => n + h.count, 0) > 50000)
@@ -102,7 +107,7 @@ class TwicArchive {
     const label = hits.length === 1 ? hits[0].label : input + ' · ' + hits.length + ' player records';
     return {
       label: (issue ? 'TWIC ' + issue : 'TWIC') + ' · ' + label,
-      games: [...games.values()].sort((a, b) => b[0] - a[0]).map((row) => this.entry(row)),
+      rows: [...games.values()].sort((a, b) => b[0] - a[0]),
     };
   }
 
@@ -111,24 +116,27 @@ class TwicArchive {
       signal.throwIfAborted();
       const rows = await this.page(this.index.weeks[issue][1]);
       for (const row of rows.reverse()) {
-        if (this.accepts(row, filters)) yield this.entry(row);
+        if (this.accepts(row, filters)) yield row;
       }
     }
   }
 
   accepts(row, filters) {
-    return PositionSearch.accepts({ result: row[6], whiteElo: row[8], blackElo: row[9] }, filters);
+    return PositionSearch.accepts(
+      { result: row[6], whiteElo: row[8], blackElo: row[9], side: row[10] },
+      filters,
+    );
   }
 
   // Each group has a directory of 65,536 buckets followed by 8-byte postings
   // ordered by game ID. Read just the selected bucket, newest games first.
-  async *positionGames(input, issue, filters, signal) {
+  async *positionRows(input, issue, filters, signal) {
     const { stride, weeks, positions } = this.index;
     const { bucket, high, low } = PositionSearch.fingerprint(filters.position);
     let playerGames;
     if (input) {
-      const { games } = await this.search(input, issue, signal);
-      playerGames = new Map(games.filter((g) => PositionSearch.accepts(g, filters)).map((g) => [g.key, g]));
+      const { rows } = await this.playerRows(input, issue, signal);
+      playerGames = new Map(rows.filter((row) => this.accepts(row, filters)).map((row) => [row[0], row]));
       if (!playerGames.size) return;
     }
     for (const base of Object.keys(positions)
@@ -161,9 +169,25 @@ class TwicArchive {
           current = week;
         }
         const row = rows[key % stride];
-        if (this.accepts(row, filters)) yield this.entry(row);
+        if (this.accepts(row, filters)) yield row;
       }
     }
+  }
+
+  // Matching keys arrive in issue order. Read each week's metadata only once per batch.
+  async rowsForKeys(keys, signal) {
+    const rows = [];
+    let current, week;
+    for (const key of keys) {
+      const issue = Math.floor(key / this.index.stride);
+      if (current !== issue) {
+        signal.throwIfAborted();
+        week = await this.page(this.index.weeks[issue][1]);
+        current = issue;
+      }
+      rows.push(week[key % this.index.stride]);
+    }
+    return rows;
   }
 
   entry([key, white, black, event, date, round, result, eco, whiteElo, blackElo, side]) {

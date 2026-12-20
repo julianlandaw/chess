@@ -3,7 +3,17 @@ import { runInThisContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 globalThis.window = globalThis;
-for (const name of ['chess', 'clock', 'game', 'puzzles', 'analysis', 'storage', 'database', 'positions']) {
+for (const name of [
+  'chess',
+  'clock',
+  'game',
+  'puzzles',
+  'analysis',
+  'storage',
+  'database',
+  'positions',
+  'game-stats',
+]) {
   runInThisContext(readFileSync(new URL('../docs/' + name + '.js', import.meta.url), 'utf8'), {
     filename: name + '.js',
   });
@@ -15,6 +25,35 @@ const play = (g, m, t) => g.play(Rules.move(m), false, t);
 const black = '8/5q2/8/8/8/6k1/8/7K b - - 0 29';
 
 const samplePgn = '[Event "Test"]\n[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1.e4 e5 1-0';
+test('summaries distinguish the searched player from White and use only recorded results and ratings', () => {
+  const summary = new GameStats([
+    { result: '0-1', side: 'b', whiteElo: 2100, blackElo: 2400 },
+    { result: '1-0', side: 'w', whiteElo: 2300, blackElo: 0 },
+    { result: '1-0', side: 'b', blackElo: 2000 },
+    { result: Rules.draw, side: 'w', whiteElo: 0 },
+    { result: '*', side: 'b', whiteElo: 2400, blackElo: 1900 },
+    { result: '0-1', side: 'wb', whiteElo: -1, blackElo: Infinity },
+  ]);
+  assert.equal(summary.total, 6);
+  assert.deepEqual(summary.color, { wins: 2, draws: 1, losses: 2 });
+  assert.deepEqual(summary.player, { wins: 2, draws: 1, losses: 1 });
+  assert.deepEqual(GameStats.record(summary.player), {
+    count: 4,
+    score: '62.5%',
+    percentages: ['50.0%', '25.0%', '25.0%'],
+  });
+  assert.equal(GameStats.average(summary.white), '2266.7');
+  assert.equal(GameStats.average(summary.black), '2100.0');
+  assert.equal(GameStats.record(summary.color).score, '50.0%');
+});
+test('missing outcomes, color and ratings do not count as losses or zero ratings', () => {
+  const summary = new GameStats([{ result: '*' }]);
+  assert.equal(GameStats.average(summary.white), '—');
+  assert.equal(GameStats.record(summary.color).score, '—');
+  summary.add('0-1');
+  assert.equal(GameStats.record(summary.player).count, 0);
+  assert.equal(GameStats.record(summary.color).score, '0.0%');
+});
 test('position search matches transpositions and the first occurrence regardless of counters', () => {
   const { parse, find } = PositionSearch;
   const { game, moves } = Rules.parse('1. d4 Nf6 2. Nf3 d5');

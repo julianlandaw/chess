@@ -16,7 +16,7 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 - Rules tests exercise playable setups, complete solution lines, FEN and PGN round trips, game results, custom clocks and increments with simulated timestamps, scoring, alternate moves, scheduling and difficulty adjustment.
 - Browser tests cover real engine play and analysis, checkmate, an imported Black-to-move position, paired review moves, custom clock setup, persistence, timeouts, a delayed engine reply, promotion, keyboard and drag input, practice playback cancellation and responsive widths.
 - Archive tests use simulated responses for repeatable checks without sending live requests. They cover the initially collapsed databases, single-source selection, worker-based position searches, filters, older games, month selection, stale requests, failures, review and saving.
-- The browser runner uses `tests/twic.py` to build a private temporary archive from synthetic PGNs. It checks duplicate imports, name variants, FIDE IDs, issue selection, block boundaries, review, saving and phone layout. No TWIC download is needed in CI.
+- The browser runner uses `tests/twic.py` to build a private temporary archive from synthetic PGNs. It checks duplicate imports, name variants, FIDE IDs, issue selection, block boundaries, review, saving and phone layout. A 505-game position search checks totals beyond the first batch, including missing ratings, text filters and paging without double counting. No TWIC download is needed in CI.
 - Use a local TWIC file for a full-size check. Search for the position after 1.e4 e5 without a player, load the next 500 matches, then try a named player, color and rating range. Review should start on the matching board. The rules tests also cover transpositions, castling rights and pinned en passant captures.
 - For a live check, open Games and search Lichess, Chess.com and Historical tournaments one at a time. Try `DrNykterstein`, `hikaru` and `World Championship 1972`. Check that the tournament opens at round one. Review a game, return to Games and save it. Check the original game in Play. Automated browsers may be blocked by the two account APIs.
 - For a manual review, play `1. f3 e5 2. g4 Qh4#` in Two players. The review should grade the mating move Best. Select the previous move, retry it, explore a different line and return to Play. The original checkmate should still be on the board.
@@ -34,6 +34,7 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 | `review.js`, `practice.js`, `puzzles.js` | Interactive review, guided practice and lessons |
 | `library.js`, `storage.js` | Saved games, progress, settings and scheduled exercises |
 | `database.js`, `game-search.js` | Public archive requests, historical catalog, results, filters and pagination |
+| `game-stats.js`, `twic-worker.js` | Outcome and rating summaries, full TWIC scans and game keys for later batches |
 | `positions.js`, `search-worker.js` | Position matching, rating and color filters, and online PGN replay |
 | `twic.js` | Local TWIC file selection, player suggestions, issue and position search and PGN retrieval |
 | `tools/*twic.py` | Personal TWIC downloads, incremental SQLite indexing and portable export |

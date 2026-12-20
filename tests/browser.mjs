@@ -295,10 +295,14 @@ async function testGameSearch() {
   await check('search only selected database', 'requests.length===1 && requests[0].endsWith("/Fischer.pgn")');
   await js('document.querySelector("#historicalResults .result-pages button").click()');
   await check('page through historical results', '$("historicalResults").textContent.includes("Spassky")');
+  await check(
+    'a second page still summarizes all six games',
+    'document.querySelector(".stats-total").textContent==="6 games" && document.querySelector(".player-record strong").textContent==="6"',
+  );
   await js('$("gameFilter").value="spassky 1972";$("gameFilter").dispatchEvent(new Event("input"))');
   await check(
     'filter loaded results locally',
-    'requests.length===1 && document.querySelectorAll("#searchResults article").length===1',
+    'requests.length===1 && document.querySelectorAll("#searchResults article").length===1 && document.querySelector(".stats-total").textContent==="1 game"',
   );
   await js('document.querySelector("#historicalResults article button").click()');
   await check(
@@ -328,8 +332,16 @@ async function testGameSearch() {
   await change('lichessName', 'Alice');
   await click('searchGames');
   await until('$("lichessResults").textContent.includes("of 20 games")');
+  await check(
+    'account summary identifies a partial archive',
+    'document.querySelector(".stats-total").textContent==="20 loaded games"',
+  );
   await js('document.querySelector("#lichessResults .result-pages button:last-child").click()');
   await until('$("lichessResults").textContent.includes("Older")');
+  await check(
+    'older games extend the summary',
+    'document.querySelector(".stats-total").textContent==="21 games"',
+  );
   await js('document.querySelector("#lichessResults article button").click()');
   await check(
     'invalid moves in older games leave the current game intact',
@@ -413,8 +425,8 @@ async function testTwic() {
   const { root } = await send('DOM.getDocument');
   const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#twicFile' });
   await send('DOM.setFileInputFiles', { nodeId, files: [file] });
-  await until('$("twicIssue").options.length===3');
-  await check('open a private TWIC index', '$("twicStatus").textContent.includes("66 games")');
+  await until('$("twicIssue").options.length===4');
+  await check('open a private TWIC index', '$("twicStatus").textContent.includes("571 games")');
   await click('searchGames');
   await until('$("twicResults").querySelector("article")');
   await check('default to the latest week', '$("twicResults").textContent.includes("TWIC 1675")');
@@ -423,6 +435,13 @@ async function testTwic() {
   await check('suggest players by surname and ID', '$("twicPlayers").options[0].value.includes("12345")');
   await click('searchGames');
   await until('$("twicResults").textContent.includes("of 66 games")');
+  await check(
+    'show player results separately from White and Black wins',
+    `
+    [...document.querySelectorAll(".player-record strong")].map(el=>el.textContent).join(",")==="65,0,1" &&
+    document.querySelector(".stats-score").textContent.includes("98.5%") &&
+    document.querySelector(".color-record strong").textContent==="66"`,
+  );
   await check(
     'search White and Black with spelling changes',
     '$("twicResults").textContent.includes("Cafe,Alice") && $("twicResults").textContent.includes("Café,A")',
@@ -528,6 +547,7 @@ async function testTwic() {
   await change('whiteMin', '2281');
   await click('searchGames');
   await until('$("twicResults").textContent.includes("No matching games")');
+  await check('empty selections remove stale totals', 'document.querySelector(".game-stats").hidden');
   await change('whiteMax', '2200');
   await click('searchGames');
   await check('reject inverted rating bounds', '$("filterFeedback").textContent.includes("Minimum rating")');
@@ -535,6 +555,52 @@ async function testTwic() {
   await check('TWIC fits narrow screens', 'document.documentElement.scrollWidth<=innerWidth');
   await js('$("gameFilters").scrollIntoView({block:"center"})');
   await shot('filters');
+  await click('clearFilters');
+  await change('twicName', '');
+  await change('whiteMin', '2000');
+  await change('whiteMax', '2280');
+  await change('blackMax', '1900');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 500 games")');
+  await check(
+    'a rating filter excludes games missing that rating',
+    'document.querySelector(".stats-total").textContent==="500 games"',
+  );
+  await click('clearFilters');
+  await change('positionFen', 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -');
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 500 loaded games")');
+  await check(
+    'all matches contribute even when only the first 500 have loaded',
+    `
+    document.querySelector(".stats-total").textContent==="505 games" &&
+    [...document.querySelectorAll(".color-record strong")].map(el=>el.textContent).join(",")==="500,5,0" &&
+    document.querySelector(".color-record .stats-pct").textContent==="99.0%" &&
+    [...document.querySelectorAll(".stats-ratings strong")].map(el=>el.textContent).join(",")==="2277.2,1900.0" &&
+    document.querySelector(".stats-ratings small").textContent==="500 rated"`,
+  );
+  await check(
+    'phone summary fits',
+    'document.documentElement.scrollWidth<=innerWidth && document.querySelector(".game-stats").scrollWidth<=document.querySelector(".game-stats").clientWidth',
+  );
+  await js('document.querySelector(".game-stats").scrollIntoView({block:"center"})');
+  await shot('game-summary');
+  await js('document.querySelector("#twicResults .result-pages button:last-child").click()');
+  await until('$("twicResults").textContent.includes("501–505 of 505 games")');
+  await check(
+    'loading the next batch does not count it twice',
+    'document.querySelector(".stats-total").textContent==="505 games" && $("twicResults").textContent.includes("Spring Finals")',
+  );
+  await click('searchGames');
+  await until('$("twicResults").textContent.includes("of 500 loaded games")');
+  await js(
+    'for(const text of ["Rook","Spring Finals"]) { $("gameFilter").value=text; $("gameFilter").dispatchEvent(new Event("input")); }',
+  );
+  await until('document.querySelector(".stats-total")?.textContent==="5 games"');
+  await check(
+    'text search finds draws outside the loaded batch',
+    'document.querySelector(".color-record .stats-cell:nth-child(2) .stats-pct").textContent==="100.0%" && document.querySelector(".stats-ratings div:last-child strong").textContent==="—"',
+  );
   await click('clearFilters');
   await size(1280, 850);
 }

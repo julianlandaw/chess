@@ -846,6 +846,107 @@ body[data-tab='games'] .board-column {
 .database-results p {
   margin: 4px 0 10px;
 }
+.game-stats {
+  margin: 12px 0;
+  padding: 14px;
+  display: grid;
+  gap: 11px;
+  background: #1a1f19;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: #bdc4b9;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.game-stats strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+.stats-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stats-score {
+  color: var(--accent);
+  font-weight: 600;
+}
+.stats-record,
+.stats-ratings {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.stats-cell,
+.stats-ratings > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: start;
+  gap: 3px 7px;
+}
+.stats-cell > span:first-child {
+  width: 100%;
+}
+.stats-bar {
+  display: flex;
+  height: 9px;
+  overflow: hidden;
+  border-radius: 4px;
+  outline: 1px solid #64705f;
+}
+.stats-bar span:nth-child(1),
+.color-record .stats-cell:nth-child(1) {
+  --segment: #f6f0e1;
+}
+.stats-bar span:nth-child(2),
+.color-record .stats-cell:nth-child(2) {
+  --segment: #859f77;
+}
+.stats-bar span:nth-child(3),
+.color-record .stats-cell:nth-child(3) {
+  --segment: #090c09;
+}
+.stats-bar span,
+.color-record .stats-cell > span:first-child::before {
+  background: var(--segment);
+}
+.color-record .stats-cell > span:first-child::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  outline: 1px solid #64705f;
+}
+.stats-ratings {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.game-stats small {
+  color: var(--muted);
+  font-size: 11px;
+}
+@media (max-width: 540px), (min-width: 861px) and (max-width: 980px) {
+  .game-stats {
+    padding: 10px;
+    font-size: 11px;
+  }
+  .stats-pct,
+  .stats-ratings span {
+    width: 100%;
+  }
+  .stats-record {
+    gap: 6px;
+  }
+  .stats-cell strong {
+    font-size: 13px;
+  }
+}
 .game-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto 62px;
