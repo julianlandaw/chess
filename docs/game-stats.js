@@ -8,7 +8,11 @@ class GameStats {
     this.white = { sum: 0, count: 0 };
     this.black = { sum: 0, count: 0 };
     this.moves = new Map();
-    for (const game of games) this.add(game.result, game.whiteElo, game.blackElo, game.side, game.nextMove);
+    for (const game of games) this.addGame(game);
+  }
+
+  addGame(game) {
+    this.add(game.result, game.whiteElo, game.blackElo, game.side, game.nextMove);
   }
 
   add(result, white, black, side, nextMove) {
@@ -63,7 +67,7 @@ class GameStats {
 }
 
 // The numeric labels carry the same information as the proportional bar.
-function renderGameStats(container, stats, partial, loaded, moves, position) {
+function renderGameStats(container, stats, partial, moves, position) {
   const previous = container.querySelector('.next-moves');
   const scrollTop = previous?.querySelector('.move-breakdown')?.scrollTop || 0;
   container.replaceChildren();
@@ -72,8 +76,7 @@ function renderGameStats(container, stats, partial, loaded, moves, position) {
   const byColor = GameStats.record(stats.color);
   const byPlayer = GameStats.record(stats.player);
   const title = element('div', 'stats-heading');
-  const total =
-    stats.total.toLocaleString() + (loaded ? ' loaded' : '') + (stats.total === 1 ? ' game' : ' games');
+  const total = stats.total.toLocaleString() + (stats.total === 1 ? ' game' : ' games');
   title.append(element('strong', 'stats-total', total + (partial ? ' so far' : '')));
   if (byColor.count) {
     const score = byPlayer.count ? 'Player score · ' + byPlayer.score : 'White score · ' + byColor.score;

@@ -62,9 +62,27 @@ function resultWords() {
   return text ? text.split(/\s+/) : [];
 }
 
+// Keep account scores in browser-managed batches. Review and Save only need
+// the byte range of the chosen PGN, even for accounts with years of games.
+function storeScores(games) {
+  if (!games.length) return;
+  const encoder = new TextEncoder();
+  const scores = games.map((game) => encoder.encode(game.pgn));
+  const block = new Blob(scores);
+  let offset = 0;
+  for (let i = 0; i < games.length; i++) {
+    const from = offset;
+    const to = from + scores[i].length;
+    games[i].pgn = null;
+    games[i].readPgn = () => block.slice(from, to).text();
+    offset = to;
+  }
+}
+
 // Each search owns its request, pagination and error state.
 class GameResults {
-  constructor({ source, label, player, archive, issue, filters }) {
+  constructor(search, runSearch) {
+    const { source, label, player, archive, issue, filters } = search;
     this.source = source;
     this.player = player;
     this.archive = archive;
@@ -72,31 +90,119 @@ class GameResults {
     this.filters = filters;
     this.moveTable = PositionSearch.moveTable(filters.position);
     this.controller = new AbortController();
+    this.account = source === 'chesscom' || source === 'lichess';
+    this.seen = new Set();
+    this.checked = 0;
     this.games = [];
     this.page = 0;
     this.section = element('section', 'database-results');
     this.section.id = source + 'Results';
     this.heading = element('div', 'library-heading');
     this.heading.append(element('h3', '', player ? label + ' · ' + player : label));
+    this.month = element('select', '');
+    this.month.setAttribute('aria-label', label + ' archive month');
+    this.month.add(new Option('All months', ''));
+    this.month.hidden = true;
+    this.heading.append(this.month);
+    this.months = search.months;
+    this.updateMonths();
+    this.month.value = search.month || '';
+    this.month.onchange = () => {
+      search.month = this.month.value;
+      this.page = 0;
+      if (this.fullScan) return runSearch(search);
+      if (!this.loading && this.needsMonth()) return this.load();
+      if (!this.loading && this.remaining) {
+        this.error = '';
+        this.stopped = false;
+      }
+      this.render();
+    };
+    this.progress = element('div', 'archive-progress');
+    this.progressText = element('span', '');
+    this.control = button('Stop loading', () => {
+      if (!this.loading) return this.load();
+      this.stopped = true;
+      this.controller.abort();
+    });
+    this.progress.append(this.progressText, this.control);
     this.status = element('p', '');
     this.status.setAttribute('role', 'status');
     this.summary = element('section', 'game-stats');
     this.summary.setAttribute('aria-label', 'Game summary');
     this.list = element('div', '');
     this.pages = element('div', 'result-pages');
-    this.section.append(this.heading, this.summary, this.status, this.list, this.pages);
+    this.section.append(this.heading, this.progress, this.summary, this.status, this.list, this.pages);
     $('searchResults').append(this.section);
+  }
+
+  updateMonths(dates = []) {
+    for (const date of dates) if (date) this.months.add(date);
+    if (this.month.options.length === this.months.size + 1) return;
+    const selected = this.month.value;
+    this.month.options.length = 1;
+    const format = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+    for (const date of [...this.months].sort().reverse()) {
+      const label = this.yearsOnly ? date : format.format(new Date(date.replace('/', '-') + '-01T00:00:00'));
+      this.month.add(new Option(label, date));
+    }
+    this.month.value = selected;
+    this.month.hidden = !this.months.size;
+  }
+
+  // Some historical collections record every date as YYYY.??.??.
+  useYears() {
+    this.yearsOnly = true;
+    this.month.setAttribute('aria-label', 'Historical game year');
+    this.month.options[0].text = 'All years';
+    this.updateMonths(this.games.map((game) => game.year));
+  }
+
+  needsMonth() {
+    return this.remaining?.length && (!this.month.value || this.remaining.includes(this.month.value));
+  }
+
+  async loadChesscom(signal, activity) {
+    if (!this.remaining) {
+      this.remaining = await GameDatabase.months(this.player, signal);
+      this.updateMonths(this.remaining);
+    }
+    // Fetch serially. A selected month can jump the queue. Returning to all
+    // months reuses completed downloads and continues through the archive.
+    while (this.needsMonth()) {
+      const month = this.month.value || this.remaining[0];
+      this.render();
+      activity();
+      const games = await GameDatabase.chesscom(this.player, month, signal);
+      activity(false);
+      const reorder = this.games.at(-1)?.month < month;
+      await this.addOnline(games);
+      if (reorder) {
+        this.games.sort((a, b) => b.month.localeCompare(a.month));
+        this.selection = null;
+      }
+      this.remaining.splice(this.remaining.indexOf(month), 1);
+    }
   }
 
   async addOnline(games) {
     const { signal } = this.controller;
     signal.throwIfAborted();
+    const first = this.games.length;
+    this.checked += games.length;
     const candidates = games.filter((game) => {
       game.side = GameDatabase.playerSide(game, this.player, this.source);
       return PositionSearch.accepts(game, this.filters);
     });
     if (!candidates.length) return;
-    const worker = new Worker('search-worker.js');
+    this.worker ??= new Worker('search-worker.js');
+    const worker = this.worker;
+    const append = (game) => {
+      if (this.seen.has(game.id)) return;
+      this.seen.add(game.id);
+      if (game.month) this.months.add(game.month);
+      this.games.push(game);
+    };
     let abort;
     try {
       await new Promise((resolve, reject) => {
@@ -107,7 +213,7 @@ class GameResults {
             if (data.openings)
               candidates.forEach((game, i) => {
                 game.nextMove = data.openings[i];
-                this.games.push(game);
+                append(game);
               });
             resolve();
           } else if (data.scanned) {
@@ -117,7 +223,7 @@ class GameResults {
             const match = candidates[data.i];
             match.matchPly = data.ply;
             match.nextMove = data.nextMove;
-            this.games.push(match);
+            append(match);
             if (this.games.length <= 5) this.render();
           }
         };
@@ -126,7 +232,9 @@ class GameResults {
       });
     } finally {
       signal.removeEventListener('abort', abort);
-      worker.terminate();
+      worker.onmessage = worker.onerror = null;
+      if (this.account) storeScores(this.games.slice(first));
+      this.updateMonths();
     }
   }
 
@@ -168,11 +276,12 @@ class GameResults {
         worker.onmessage = ({ data }) => {
           if (data.error) return reject(Error(data.error));
           this.archiveStats = data.stats;
+          this.updateMonths(data.months);
           this.appendRows(data.rows);
           if (data.keys) {
             this.extraKeys = data.keys;
             // Small unfiltered searches can be refined entirely in memory.
-            this.fullScan = Boolean(query.length || data.keys.length);
+            this.fullScan = Boolean(this.month.value || query.length || data.keys.length);
             resolve();
           } else if (data.rows.length) this.render();
           else this.showStats(this.archiveStats);
@@ -182,6 +291,7 @@ class GameResults {
           player: this.player,
           issue: this.issue,
           filters: this.filters,
+          month: this.month.value,
           query,
           batchSize,
         });
@@ -193,25 +303,24 @@ class GameResults {
   }
 
   showStats(stats) {
-    const partial = (this.loading || !!this.error) && !this.extraKeys;
-    renderGameStats(
-      this.summary,
-      stats,
-      partial,
-      this.source === 'lichess' && !!this.until,
-      this.moveTable,
-      this.filters.position,
-    );
+    const partial = (this.loading || !!this.error || this.stopped) && !this.extraKeys;
+    renderGameStats(this.summary, stats, partial, this.moveTable, this.filters.position);
   }
 
   async load(olderFrom = 0) {
     const filter = $('gameFilter').value;
     if (this.controller.signal.aborted) this.controller = new AbortController();
     const { signal } = this.controller;
-    const timer = this.source !== 'twic' && setTimeout(() => this.controller.abort(), 30000);
+    // Time out a stalled request, never the whole multi-month download.
+    let timer;
+    const activity = (wait = true) => {
+      clearTimeout(timer);
+      if (wait) timer = setTimeout(() => this.controller.abort(), 30000);
+    };
+    if (this.source !== 'twic') activity();
     this.loading = true;
+    this.stopped = false;
     this.error = '';
-    if (this.month) this.month.disabled = true;
     this.render();
     try {
       if (
@@ -220,47 +329,35 @@ class GameResults {
       )
         throw Error('Choose a player to filter by color, or select Either color.');
       if (this.source === 'lichess') {
-        const batch = await GameDatabase.lichess(this.player, this.until, signal);
-        clearTimeout(timer);
-        await this.addOnline(batch.games);
-        this.until = batch.until;
+        await GameDatabase.lichess(
+          this.player,
+          signal,
+          async (games, cursor) => {
+            activity(false);
+            await this.addOnline(games);
+            // Repeat the boundary timestamp on resume. Game IDs suppress duplicates.
+            this.until = cursor;
+            this.render();
+          },
+          this.until,
+          activity,
+        );
       } else if (this.source === 'chesscom') {
-        if (!this.month) {
-          const months = await GameDatabase.months(this.player, signal);
-          if (!months.length) return;
-          this.month = element('select', '');
-          this.month.setAttribute('aria-label', 'Chess.com archive month');
-          for (const month of months) {
-            const label = new Date(month.replace('/', '-') + '-01T00:00:00').toLocaleDateString(undefined, {
-              month: 'short',
-              year: 'numeric',
-            });
-            this.month.append(new Option(label, month));
-          }
-          this.month.disabled = true;
-          this.month.onchange = () => {
-            this.page = 0;
-            this.games = [];
-            this.load();
-          };
-          this.heading.append(this.month);
-        }
-        const games = await GameDatabase.chesscom(this.player, this.month.value, signal);
-        clearTimeout(timer);
-        await this.addOnline(games);
+        await this.loadChesscom(signal, activity);
       } else if (this.source === 'twic') {
-        const { position, side, white, black, result } = this.filters;
+        const { position, side, white, black } = this.filters;
         const rated = white.min || white.max || black.min || black.max;
         if (!this.archive.index.positions && (position || side || rated))
           throw Error(
             'This file lacks position, rating and color data. Rebuild it with python3 tools/update_twic.py and reopen it.',
           );
-        if (position || (!this.player && !this.issue && (rated || result))) {
+        if (position || (!this.player && !this.issue)) {
           await this.loadMatches();
           return;
         }
         const results = await this.archive.search(this.player, this.issue, signal);
         this.games = results.games.filter((game) => PositionSearch.accepts(game, this.filters));
+        this.updateMonths(this.games.map((game) => game.month));
         this.heading.firstChild.textContent = results.label;
         if (!this.player)
           this.heading.append(
@@ -282,8 +379,10 @@ class GameResults {
         const games = await GameDatabase.historical(this.player, signal);
         clearTimeout(timer);
         await this.addOnline(games);
+        if (!this.months.size) this.useYears();
       }
     } catch (err) {
+      if (this.stopped) return;
       if (signal.aborted) this.error = 'The request timed out. Try again later.';
       else if (this.source === 'twic') this.error = err.message;
       else if (err instanceof TypeError)
@@ -293,41 +392,65 @@ class GameResults {
     } finally {
       clearTimeout(timer);
       this.loading = false;
-      if (this.month) this.month.disabled = false;
+      this.worker?.terminate();
+      this.worker = null;
       if (this.section.isConnected) this.render(filter === $('gameFilter').value ? olderFrom : 0);
     }
   }
 
-  render(olderFrom = 0) {
+  // Use each arriving game once. Rebuild only when the local filter changes.
+  filtered() {
+    if (this.fullScan) return { matches: this.games, stats: this.archiveStats || new GameStats() };
     const query = resultWords();
-    const matches =
-      this.fullScan || !query.length
-        ? this.games
-        : this.games.filter((g) => query.every((word) => g.search.includes(word)));
+    const month = this.month.value;
+    const key = month + ' ' + query.join(' ');
+    if (this.selection?.key !== key)
+      this.selection = { key, checked: 0, matches: [], stats: new GameStats() };
+    const selection = this.selection;
+    while (selection.checked < this.games.length) {
+      const game = this.games[selection.checked++];
+      if (month && (this.yearsOnly ? game.year : game.month) !== month) continue;
+      if (!query.every((word) => game.search.includes(word))) continue;
+      selection.matches.push(game);
+      selection.stats.addGame(game);
+    }
+    return selection;
+  }
+
+  showProgress() {
+    this.progress.hidden = !this.account || !(this.loading || this.stopped || this.error);
+    if (this.progress.hidden) return;
+    this.control.textContent = this.loading ? 'Stop loading' : 'Resume loading';
+    const amount = this.remaining
+      ? this.months.size - this.remaining.length + ' of ' + this.months.size + ' months'
+      : this.checked.toLocaleString() + ' games checked';
+    this.progressText.textContent =
+      (this.loading ? 'Loading history' : 'History incomplete') + ' · ' + amount;
+  }
+
+  statusText(first, last, count) {
+    if (this.error) return this.error;
+    if (this.loading && (!this.account || !count))
+      return this.filters.position ? 'Searching positions…' : 'Loading games…';
+    if (this.stopped && !count) return 'No matching games loaded yet.';
+    if (!this.games.length) return 'No matching games found in this selection.';
+    if (!count) return 'No loaded games match this filter.';
+    const partial = this.extraKeys?.length || this.loading || this.stopped;
+    const unit = partial ? ' loaded games' : count === 1 ? ' game' : ' games';
+    return first + 1 + '–' + last + ' of ' + count + unit;
+  }
+
+  render(olderFrom = 0) {
+    const { matches, stats } = this.filtered();
     const count = matches.length;
-    this.showStats(this.fullScan && this.archiveStats ? this.archiveStats : new GameStats(matches));
+    this.showStats(stats);
+    this.showProgress();
     const perPage = 5;
     if (olderFrom && count > olderFrom) this.page = Math.floor(olderFrom / perPage);
     const first = this.page * perPage;
     const last = Math.min(first + perPage, count);
-    this.status.textContent =
-      this.error ||
-      (this.loading
-        ? this.filters.position
-          ? 'Searching positions…'
-          : 'Loading games…'
-        : !this.games.length
-          ? 'No matching games found in this selection.'
-          : !count
-            ? 'No loaded games match this filter.'
-            : first +
-              1 +
-              '–' +
-              last +
-              ' of ' +
-              count +
-              (this.extraKeys?.length ? ' loaded games' : count === 1 ? ' game' : ' games'));
-    if (this.error && ['lichess', 'chesscom'].includes(this.source)) {
+    this.status.textContent = this.statusText(first, last, count);
+    if (this.error && this.account) {
       const link = element('a', '', 'Open player archive');
       link.href =
         this.source === 'lichess'
@@ -348,13 +471,13 @@ class GameResults {
           this.render();
         }),
       );
-    if (this.source === 'twic' && count > perPage) {
+    if (count > perPage) {
       const page = element('input', 'twic-page');
       page.type = 'number';
       page.min = 1;
       page.max = Math.ceil(count / perPage);
       page.value = this.page + 1;
-      page.setAttribute('aria-label', 'TWIC results page');
+      page.setAttribute('aria-label', 'Results page');
       page.onchange = () => {
         if (!page.value || !page.validity.valid) {
           page.value = this.page + 1;
@@ -372,7 +495,6 @@ class GameResults {
           this.render();
         }),
       );
-    if (this.until && !this.loading) this.pages.append(button('Load older games', () => this.load(count)));
     if (this.extraKeys?.length && !this.loading)
       this.pages.append(button('Load more matches', () => this.load(count)));
   }
@@ -477,7 +599,7 @@ function bindGameSearch() {
     results?.controller.abort();
     $('searchResults').replaceChildren();
     currentSearch = search;
-    results = new GameResults(search);
+    results = new GameResults(search, runSearch);
     results.load();
   }
 
@@ -511,7 +633,7 @@ function bindGameSearch() {
     if (!filters) return;
     const source = panel.dataset.source;
     const input = $(source + 'Name');
-    const search = { source, label: panel.querySelector('summary').textContent, filters };
+    const search = { source, label: panel.querySelector('summary').textContent, filters, months: new Set() };
     if (source === 'twic') {
       if (!twic.archive) {
         $('twicFile').focus();

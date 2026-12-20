@@ -839,6 +839,17 @@ body[data-tab='games'] .board-column {
 }
 .library-heading select {
   width: auto;
+  max-width: 100%;
+}
+.archive-progress:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--muted);
+  margin-block: 12px;
 }
 .database-results {
   padding-top: 20px;

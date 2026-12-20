@@ -211,6 +211,7 @@ class TwicArchive {
       nextMove,
       name,
       result,
+      month: GameDatabase.monthKey(date),
       details,
       search: GameDatabase.normalize(name + ' ' + details),
       readPgn: () => this.pgn(issue, number),

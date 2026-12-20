@@ -28,10 +28,14 @@ Open **Games** and select the arrow beside a database. All four start closed. Op
 
 | Database | What to enter | How to browse |
 | --- | --- | --- |
-| [The Week in Chess](#the-week-in-chess) | A surname or FIDE ID, or leave blank to browse a week | Open your local `twic.qkdb` and search all indexed weeks or one issue. |
+| [The Week in Chess](#the-week-in-chess) | A surname or FIDE ID, or leave blank for all players | Open your local `twic.qkdb` and search all indexed weeks or one issue. |
 | [Historical tournaments](https://github.com/mainali123/Chess-Dataset/tree/5721c8a71a0f9850d54fe6d5b2d8060abcab1357) | Choose a player or event such as `Fischer` or `World Championship 1972` | The collection covers 47 players and 99 events. Choose an event to find other participants. |
-| [Chess.com](https://www.chess.com/news/view/published-data-api) | Exact username such as `hikaru` | Start with the latest available month and pick another month from the menu. |
-| [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) | Exact username such as `DrNykterstein` | The latest 20 games load first. Use **Load older games** for another batch. |
+| [Chess.com](https://www.chess.com/news/view/published-data-api) | Exact username such as `hikaru` | All available months load automatically, newest first. Choose a month in the results to go straight to it. |
+| [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) | Exact username such as `DrNykterstein` | The full public history streams in automatically, newest first. Months appear in the menu as games arrive. |
+
+Chess.com and Lichess searches cover completed standard games with a recorded result and PGN. You can browse matches while the history loads. For large accounts, choose **Stop loading** to pause and **Resume loading** to continue. A failed download leaves the results so far available. Resuming continues from the last batch or retries the missing month.
+
+Use **All months** above the game summary to narrow a search or restore the full date range. Chess.com uses its archive months, Lichess uses the UTC start date and TWIC and historical collections use the recorded PGN date. On Chess.com, choosing one month pauses the other downloads after the current request. Returning to **All months** continues with the remaining months. Games without a known month stay in the full results. A historical collection with only years offers **All years** instead.
 
 Results list White first. Filter the games by player, event, year or opening code. For example, search the Fischer collection and filter by `Spassky 1972`. Choose **Review** to step through the moves or **Save** to keep the game in this browser. Returning to **Games** keeps your results until you close the database, reload or submit another search.
 
@@ -41,7 +45,7 @@ Account searches send the username to the selected site. Historical searches dow
 
 The summary above the games updates as you filter. It covers all matching pages. The bar shows White wins, draws and Black wins. When the searched player’s side is known, you also see wins, draws and losses from that player’s perspective across both colors. A score counts a win as one point and a draw as half a point. Result percentages exclude games with no recorded result. Each side’s average uses only the ratings available for that side.
 
-TWIC counts matches across the entire selected archive or issue in the background. Totals marked **so far** are still being calculated. Loading more TWIC matches leaves the completed summary unchanged. For online sources the summary covers the loaded Lichess batches, the selected Chess.com month or the chosen historical collection.
+The summary and next moves use the same dates and filters as the games list. Totals marked **so far** are partial while a search is running, paused or interrupted. TWIC counts matches across the entire selected archive or issue in the background. Loading more TWIC matches leaves the completed summary unchanged.
 
 **Next moves** ranks the moves played from the searched position. Leave the position blank to see White’s opening moves. For each move, the table shows the game count, its share of all filtered games, White wins, draws and Black wins. For example, after `1.e4` you can compare how often Black played `c5` or `e5` and how those games finished.
 
@@ -50,7 +54,7 @@ Each game contributes once, using the first time the position occurred. Games th
 ### Search by position, rating or color
 
 1. Play a line on the board or navigate to a position in Review. In **Games → Position, ratings & color**, choose **Use play board** or **Use review board**. You can also paste a FEN with four or six fields. The **Find this position in Games** button in Review copies the position, including any variation you are exploring.
-2. Choose a database. TWIC can search every indexed issue without a player name. Lichess checks one batch of 20 games at a time, Chess.com checks the chosen month, and Historical checks the selected player or event collection. **Load older games** applies the same filters to the next Lichess batch.
+2. Choose a database. TWIC can search every indexed issue without a player name. Chess.com and Lichess check the account history automatically. Historical checks the selected player or event collection.
 3. Optionally choose a named player’s color, the game result and minimum or maximum ratings for each side. Limits include the endpoints. A missing rating only excludes a game if that side has a rating limit. Ratings come from the original game and may use different scales across sites.
 4. Choose **Search games**. The preview shows the position you searched for. Choose **Review** to open a game at the first occurrence. **Clear filters** removes the position and rating, color and result limits for the next search.
 
@@ -63,9 +67,9 @@ Mark Crowther publishes [weekly PGN downloads](https://theweekinchess.com/twic) 
 1. Open [Games](http://localhost:8000/?tab=games) and expand **The Week in Chess**.
 2. Choose `twic-data/twic.qkdb` from this checkout. The page reads portions of the file on demand. It sends no TWIC searches or games to a server. Select the file again after a reload or update.
 3. Search for a surname such as `Carlsen` or a FIDE ID such as `1503014`. The suggestions show game counts. Select a suggestion to narrow the search to one player record. Type an opponent, event, year or ECO code in the results filter.
-4. To browse a week, leave the player and position blank and choose an issue. **Download week PGN** exports the full week for import into ChessBase, even when the screen is filtered. With no player or filters, the newest issue opens by default.
+4. To browse a week, leave the player and position blank and choose an issue. **Download week PGN** exports the full week for import into ChessBase, even when the screen is filtered. With no player or filters, **All issues** searches the entire archive. The newest issue appears first in the week menu.
 
-Position searches skip Chess960 and games the indexer cannot replay. Player and week searches still include those records. Position queries and archive-wide rating or result searches display up to 500 matches at a time, newest issue first. Choose **Load more matches** to continue. The text filter also searches matches beyond that batch. For older database files, rebuild the browser copy to enable positions, ratings and player colors.
+Position searches skip Chess960 and games the indexer cannot replay. Player and week searches still include those records. Position queries and archive-wide searches without a player display up to 500 matches at a time, newest issue first. Choose **Load more matches** to continue. The text filter also searches matches beyond that batch. For older database files, rebuild the browser copy to enable positions, ratings and player colors.
 
 The index groups spelling variants by FIDE ID. When an ID is missing it groups by recorded name, so two people may share a record and one player may have several records. The archive retains each published appearance, including incomplete games and repeated scores. Review and Save validate each selected game using the standard PGN importer. For Chess960 or a score without playable moves, choose **Download original PGN** to open the record elsewhere.
 

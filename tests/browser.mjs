@@ -234,31 +234,52 @@ function mockArchives() {
     }
     if (url.includes('/absent?')) return new Response('', { status: 404 });
     if (url.startsWith('https://lichess.org/api/games/user/Alice?')) {
-      const older = url.includes('until=');
-      return new Response(
-        Array.from({ length: older ? 1 : 20 }, (_, i) =>
-          JSON.stringify({
-            id: older ? 'oldgame1' : 'abcdef' + i,
-            createdAt: 1900000000000 - i,
-            variant: 'standard',
-            pgn: older
-              ? pgn('Alice', 'Older', 'Rapid').replace('1.e4', '1.Qh5')
-              : pgn('Alice', 'Bob', 'Blitz'),
-          }),
-        ).join('\n'),
+      const rows = Array.from({ length: 21 }, (_, i) =>
+        JSON.stringify({
+          id: 'abcdef' + i,
+          createdAt: Date.UTC(2024, 1, 1) + 19 - i,
+          variant: 'standard',
+          pgn:
+            i === 20 ? pgn('Alice', 'Older', 'Rapid').replace('1.e4', '1.Qh5') : pgn('Alice', 'Bob', 'Blitz'),
+        }),
       );
+      if (url.includes('until=')) return new Response(rows.slice(19).join('\n'));
+      if (!window.triedStream) {
+        window.triedStream = true;
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(rows.slice(0, 20).join('\n') + '\n'));
+              options.signal.addEventListener('abort', () => controller.error(options.signal.reason));
+            },
+          }),
+        );
+      }
+      return new Response(rows.join('\n'));
+    }
+    if (url.endsWith('/retry/games/archives') || url.endsWith('/jump/games/archives')) {
+      return Response.json({ archives: ['2024/01', '2024/02', '2024/03'] });
+    }
+    if (url.endsWith('/jump/games/2024/03')) {
+      await new Promise((resolve) => {
+        window.finishMonth = resolve;
+      });
+    }
+    if (url.includes('/retry/games/2024/') && url.endsWith('02') && !window.triedMonth) {
+      window.triedMonth = true;
+      return new Response('', { status: 503 });
     }
     if (url.endsWith('/bob/games/archives')) {
-      return Response.json({ archives: ['2024/01', '2024/02'] });
+      return Response.json({ archives: ['2024/01', '2024/02', '2024/02'] });
     }
-    if (url.includes('/bob/games/2024/')) {
+    if (url.includes('/games/2024/')) {
       const month = url.slice(-2);
       return Response.json({
         games: [
           {
             rules: 'chess',
             url: 'https://www.chess.com/game/live/9' + month,
-            pgn: pgn('Bob', 'Rival' + month, 'Live Chess'),
+            pgn: pgn('Bob', 'Rival' + month, 'Live Chess').replace(' e5', month === '01' ? ' c5' : ' e5'),
           },
         ],
       });
@@ -266,12 +287,32 @@ function mockArchives() {
     if (url.endsWith('/Fischer.pgn')) {
       return new Response(
         Array.from({ length: 6 }, (_, i) =>
-          pgn('Fischer', i ? 'Opponent ' + i : 'Spassky', 'Test 1972'),
+          pgn('Fischer', i ? 'Opponent ' + i : 'Spassky', 'Test 1972').replace(
+            '[White ',
+            '[Date "1972.' + (i ? '08' : '07') + '.??"]\n[White ',
+          ),
         ).join('\n\n'),
+      );
+    }
+    if (url.endsWith('/Tal.pgn')) {
+      return new Response(
+        ['1958', '1960']
+          .map((year) =>
+            pgn('Tal', 'Opponent', 'Match').replace('[White ', '[Date "' + year + '.??.??"]\n[White '),
+          )
+          .join('\n\n'),
       );
     }
     throw Error('Unexpected archive request ' + url);
   };
+}
+async function selectMonth(month) {
+  await js(`(() => {
+    const select = document.querySelector('.database-results .library-heading select');
+    select.value = ${JSON.stringify(month)};
+    if (select.selectedIndex < 0) throw Error('Missing month');
+    select.dispatchEvent(new Event('change'));
+  })()`);
 }
 async function checkNextMoves(label, expected) {
   const rows = await js(
@@ -307,6 +348,12 @@ async function testGameSearch() {
     'document.querySelector(".stats-total").textContent==="6 games" && document.querySelector(".player-record strong").textContent==="6"',
   );
   await checkNextMoves('historical first moves include every page', [['e4', '6', '100.0%', '6', '0', '0']]);
+  await selectMonth('1972/07');
+  await check(
+    'historical month returns to page one',
+    'document.querySelector(".stats-total").textContent==="1 game" && $("historicalResults").textContent.includes("Spassky")',
+  );
+  await selectMonth('');
   await js('$("gameFilter").value="spassky 1972";$("gameFilter").dispatchEvent(new Event("input"))');
   await check(
     'filter loaded results locally',
@@ -340,23 +387,31 @@ async function testGameSearch() {
   );
   await change('lichessName', 'Alice');
   await click('searchGames');
-  await until('$("lichessResults").textContent.includes("of 20 games")');
+  await until('document.querySelector(".stats-total")?.textContent==="20 games so far"');
+  await js('document.querySelector(".archive-progress button").click()');
+  await until('document.querySelector(".archive-progress button").textContent==="Resume loading"');
   await check(
-    'account summary identifies a partial archive',
-    'document.querySelector(".stats-total").textContent==="20 loaded games"',
+    'stop preserves partial results',
+    'document.querySelector(".stats-total").textContent==="20 games so far"',
   );
-  await js('document.querySelector("#lichessResults .result-pages button:last-child").click()');
-  await until('$("lichessResults").textContent.includes("Older")');
+  await js('document.querySelector(".archive-progress button").click()');
+  await until('document.querySelector(".stats-total")?.textContent==="21 games"');
   await check(
-    'older games extend the summary',
-    'document.querySelector(".stats-total").textContent==="21 games"',
+    'resume Lichess without duplicates',
+    'requests.at(-1).includes("until=") && !requests[1].includes("max=")',
   );
   await checkNextMoves('illegal openings stay in the denominator', [['e4', '20', '95.2%', '20', '0', '0']]);
   await check(
     'unusable opening counted separately',
     'document.querySelector(".move-missing").textContent.includes("1 game.")',
   );
+  await selectMonth('2024/01');
+  await check(
+    'filter the entire Lichess history',
+    'document.querySelector(".stats-total").textContent==="1 game" && $("lichessResults").textContent.includes("Older")',
+  );
   await js('document.querySelector("#lichessResults article button").click()');
+  await until('$("lichessResults").textContent.includes("Illegal move")');
   await check(
     'invalid moves in older games leave the current game intact',
     'tab==="games" && session.moves[0].promotion==="q" && $("lichessResults").textContent.includes("Illegal move")',
@@ -365,16 +420,52 @@ async function testGameSearch() {
   await until('!$("chesscomName").disabled');
   await change('chesscomName', 'Bob');
   await click('searchGames');
-  await until('$("chesscomResults").textContent.includes("Rival02")');
+  await until('document.querySelector(".stats-total")?.textContent==="2 games"');
   await check(
-    'search one source, newest month first',
-    'requests.length===5 && !$("lichessResults") && document.querySelectorAll("#searchResults article").length===1',
+    'Chess.com searches every month once, newest first',
+    'requests.length===6 && requests[4].endsWith("2024/02") && requests[5].endsWith("2024/01") && !$("lichessResults") && [...document.querySelectorAll("#searchResults article strong")].map(n=>n.textContent).join(",")==="Bob vs Rival02,Bob vs Rival01"',
   );
   await shot('search');
-  await js(
-    'const monthInput = $("chesscomResults").querySelector("select"); monthInput.value="2024/01";monthInput.dispatchEvent(new Event("change"))',
+  await selectMonth('2024/01');
+  await check(
+    'month changes reuse the archive and update the summary',
+    'requests.length===6 && document.querySelector(".stats-total").textContent==="1 game" && $("chesscomResults").textContent.includes("Rival01")',
   );
-  await until('$("chesscomResults").textContent.includes("Rival01")');
+  await selectMonth('');
+  await check(
+    'return to all months',
+    'requests.length===6 && document.querySelector(".stats-total").textContent==="2 games"',
+  );
+  await change('chesscomName', 'Jump');
+  await click('searchGames');
+  await until('!!window.finishMonth');
+  await selectMonth('2024/01');
+  await js('window.finishMonth()');
+  await until('document.querySelector(".stats-total")?.textContent==="1 game"');
+  await check(
+    'choose an older month during the first download',
+    'requests.at(-1).endsWith("jump/games/2024/01") && !requests.some(u=>u.endsWith("jump/games/2024/02"))',
+  );
+  await selectMonth('');
+  await until('document.querySelector(".stats-total")?.textContent==="3 games"');
+  await check(
+    'restore chronological order while filling skipped months',
+    'requests.filter(u=>u.includes("/jump/games/")).length===4 && [...document.querySelectorAll("#searchResults article strong")].map(el=>el.textContent).join(",")==="Bob vs Rival03,Bob vs Rival02,Bob vs Rival01"',
+  );
+  await change('chesscomName', 'Retry');
+  await click('searchGames');
+  await until('$("chesscomResults").textContent.includes("503")');
+  await check(
+    'a failed month preserves the partial history',
+    'document.querySelector(".stats-total").textContent==="1 game so far"',
+  );
+  await js('document.querySelector(".archive-progress button").click()');
+  await until('document.querySelector(".stats-total")?.textContent==="3 games"');
+  await check(
+    'continue at the missing month',
+    'requests.filter(u=>u.endsWith("retry/games/2024/03")).length===1',
+  );
+  await change('chesscomName', 'Bob');
   await js('$("gameFilters").open=true');
   await click('usePlayBoard');
   await check('copy the play board', '$("positionFen").value===session.game.fen()');
@@ -383,11 +474,15 @@ async function testGameSearch() {
   await change('blackMax', '2134');
   await change('playerSide', 'w');
   await click('searchGames');
-  await until(
-    'document.querySelectorAll("#chesscomResults article").length===1 && !$("searchResults").textContent.includes("Searching positions")',
-  );
-  await checkNextMoves('Chess.com replies after e4', [['e5', '1', '100.0%', '1', '0', '0']]);
+  await until('document.querySelector(".stats-total")?.textContent==="2 games"');
+  await checkNextMoves('Chess.com replies across all months after e4', [
+    ['c5', '1', '50.0%', '1', '0', '0'],
+    ['e5', '1', '50.0%', '1', '0', '0'],
+  ]);
+  await selectMonth('2024/02');
+  await checkNextMoves('Chess.com replies in one month after e4', [['e5', '1', '100.0%', '1', '0', '0']]);
   await js('document.querySelector("#chesscomResults article button").click()');
+  await until('tab==="review"');
   await check(
     'search a Chess.com month and review the matched board',
     'tab==="review" && review.index===1 && review.game.get("e4").type==="p"',
@@ -419,6 +514,22 @@ async function testGameSearch() {
   }
   await click('clearFilters');
   await js('$("gameFilters").open=false');
+  await click('useHistorical');
+  await until('!$("historicalName").disabled');
+  await change('historicalName', 'Tal');
+  await click('searchGames');
+  await until('document.querySelector(".stats-total")?.textContent==="2 games"');
+  await check(
+    'historical collections with no months use years',
+    'document.querySelector("#historicalResults select").options[0].text==="All years"',
+  );
+  await selectMonth('1958');
+  await check(
+    'year-only PGNs filter by recorded year',
+    'document.querySelector(".stats-total").textContent==="1 game" && document.querySelector("#historicalResults article").textContent.includes("1958")',
+  );
+  await click('useLichess');
+  await until('!$("lichessName").disabled');
   await change('lichessName', 'pending');
   await click('searchGames');
   await click('useChesscom');
@@ -449,8 +560,21 @@ async function testTwic() {
   await check('open a private TWIC index', '$("twicStatus").textContent.includes("571 games")');
   await click('searchGames');
   await until('$("twicResults").querySelector("article")');
-  await check('default to the latest week', '$("twicResults").textContent.includes("TWIC 1675")');
+  await until('document.querySelector(".stats-total")?.textContent==="571 games"');
+  await check(
+    'default to all TWIC issues',
+    '$("twicResults").textContent.includes("TWIC 1675") && $("twicResults").textContent.includes("All issues")',
+  );
+  await selectMonth('2013/01');
+  await until('document.querySelector(".stats-total")?.textContent==="505 games"');
+  await checkNextMoves('TWIC month covers all batches', [['d4', '505', '100.0%', '500', '5', '0']]);
+  await selectMonth('');
+  await until('document.querySelector(".stats-total")?.textContent==="571 games"');
+  await change('twicIssue', '1675');
+  await click('searchGames');
+  await until('document.querySelector(".stats-total")?.textContent==="1 game"');
   await checkNextMoves('weekly first moves', [['e4', '1', '100.0%', '1', '0', '0']]);
+  await change('twicIssue', '');
   await js('$("twicName").value="cafe";$("twicName").dispatchEvent(new Event("input"))');
   await until('$("twicPlayers").options.length===1');
   await check('suggest players by surname and ID', '$("twicPlayers").options[0].value.includes("12345")');

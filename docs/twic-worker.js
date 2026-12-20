@@ -2,7 +2,7 @@
 // Additional matches need just a four-byte game key until the reader requests them.
 importScripts('chess.js', 'game.js', 'database.js', 'game-stats.js', 'positions.js', 'twic.js');
 
-onmessage = async ({ data: { file, player, issue, filters, query, batchSize } }) => {
+onmessage = async ({ data: { file, player, issue, filters, month, query, batchSize } }) => {
   try {
     const archive = await TwicArchive.open(file);
     const signal = new AbortController().signal;
@@ -10,11 +10,15 @@ onmessage = async ({ data: { file, player, issue, filters, query, batchSize } })
       ? archive.positionRows(player, issue, filters, signal)
       : archive.filteredWeeks(filters, signal);
     const stats = new GameStats();
+    const months = new Set();
     const first = [];
     let keys = new Uint32Array(0),
       used = 0;
     let update = performance.now() + 500;
     for await (const row of rows) {
+      const played = GameDatabase.monthKey(row[4]);
+      if (played) months.add(played);
+      if (month && month !== played) continue;
       if (query.length) {
         const text = archive.entry(row).search;
         if (!query.every((word) => text.includes(word))) continue;
@@ -30,11 +34,11 @@ onmessage = async ({ data: { file, player, issue, filters, query, batchSize } })
         keys[used++] = row[0];
       }
       if (stats.total === batchSize || performance.now() >= update) {
-        postMessage({ stats, rows: first.splice(0) });
+        postMessage({ stats, months, rows: first.splice(0) });
         update = performance.now() + 500;
       }
     }
-    postMessage({ stats, rows: first, keys: keys.subarray(0, used) }, [keys.buffer]);
+    postMessage({ stats, months, rows: first, keys: keys.subarray(0, used) }, [keys.buffer]);
   } catch (error) {
     postMessage({ error: error.message });
   }

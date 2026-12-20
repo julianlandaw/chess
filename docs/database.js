@@ -123,11 +123,17 @@ const GameDatabase = (() => {
       .filter(Boolean)
       .join(' · ');
   }
+  // Keep the archive key independent of locale, including partially dated PGNs.
+  function monthKey(date) {
+    const match = /^(\d{4})[.\/-](0[1-9]|1[0-2])(?:[.\/-]|$)/.exec(date);
+    return match ? match[1] + '/' + match[2] : '';
+  }
   function entry(id, pgn, speed) {
     if (typeof pgn !== 'string' || !/^\s*\d+\./m.test(pgn)) return;
     const tags = headers(pgn);
     if (!['1-0', '0-1', '1/2-1/2'].includes(tags.get('Result'))) return;
     const name = title(tags) || 'Unknown players';
+    const date = tags.get('Date') || tags.get('UTCDate');
     const description = details(tags, speed);
     const search = normalize([name, description, tags.get('Site'), tags.get('Opening')].join(' '));
     return {
@@ -135,6 +141,8 @@ const GameDatabase = (() => {
       pgn,
       name,
       details: description,
+      month: monthKey(date),
+      year: date?.match(/^\d{4}/)?.[0],
       search,
       result: tags.get('Result'),
       white: tags.get('White'),
@@ -173,9 +181,10 @@ const GameDatabase = (() => {
     return response;
   }
 
-  async function lichess(player, until, signal) {
+  // Stream the full export in newest-first order. Deliver small batches so a
+  // player can browse and filter long histories while the download continues.
+  async function lichess(player, signal, onBatch, until, activity = () => {}) {
     const params = new URLSearchParams({
-      max: '20',
       perfType: 'bullet,blitz,rapid,classical,ultraBullet,correspondence',
       pgnInJson: 'true',
       opening: 'true',
@@ -183,15 +192,42 @@ const GameDatabase = (() => {
     if (until) params.set('until', until);
     const url = 'https://lichess.org/api/games/user/' + username(player) + '?' + params;
     const response = await request(url, signal, 'application/x-ndjson');
-    const rows = (await response.text())
-      .split('\n')
-      .filter((line) => line.trim())
-      .map((line) => JSON.parse(line));
-    const games = rows
-      .filter((g) => g.variant === 'standard' && g.id && /^[\w-]+$/.test(g.id))
-      .map((g) => entry('lichess-' + g.id, g.pgn, g.speed))
-      .filter(Boolean);
-    return { games, until: rows.length === 20 ? rows.at(-1).createdAt - 1 : null };
+    if (!response.body) return;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = '',
+      batch = [],
+      cursor,
+      size = 20,
+      last = Date.now();
+    async function flush() {
+      await onBatch(batch, cursor);
+      batch = [];
+      size = 100;
+      last = Date.now();
+    }
+    try {
+      while (true) {
+        activity();
+        const { done, value } = await reader.read();
+        const lines = (pending + (value || '')).split('\n');
+        pending = done ? '' : lines.pop();
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const row = JSON.parse(line);
+          cursor = row.createdAt;
+          if (row.variant !== 'standard' || !row.id || !/^[\w-]+$/.test(row.id)) continue;
+          const game = entry('lichess-' + row.id, row.pgn, row.speed);
+          if (!game) continue;
+          if (Number.isFinite(cursor)) game.month = monthKey(new Date(cursor).toISOString().slice(0, 10));
+          batch.push(game);
+          if (batch.length >= size) await flush();
+        }
+        if (batch.length && (done || Date.now() - last >= 1000)) await flush();
+        if (done) break;
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
   }
 
   const chessUrl = (player) =>
@@ -201,11 +237,8 @@ const GameDatabase = (() => {
     const response = await request(chessUrl(player) + 'archives', signal);
     const { archives } = await response.json();
     // Only use the date. Never follow a URL supplied in an archive response.
-    return archives
-      .map((url) => url.slice(-7))
-      .filter((date) => monthPattern.test(date))
-      .sort()
-      .reverse();
+    const dates = archives.map((url) => url.slice(-7)).filter((date) => monthPattern.test(date));
+    return [...new Set(dates)].sort().reverse();
   }
   async function chesscom(player, month, signal) {
     if (!monthPattern.test(month)) throw Error('Choose an available month.');
@@ -216,7 +249,10 @@ const GameDatabase = (() => {
       .reverse()
       .map((g) => {
         const key = g.url?.match(/\/(live|daily)\/([\w-]+)\/?$/);
-        return key && entry('chesscom-' + key[1] + '-' + key[2], g.pgn, g.time_class);
+        const game = key && entry('chesscom-' + key[1] + '-' + key[2], g.pgn, g.time_class);
+        // Daily games can start in a different month from their archive.
+        if (game) game.month = month;
+        return game;
       })
       .filter(Boolean);
   }
@@ -242,6 +278,7 @@ const GameDatabase = (() => {
     normalize,
     username,
     playerSide,
+    monthKey,
     headers,
     title,
     details,

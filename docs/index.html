@@ -271,11 +271,11 @@
                 />
                 <datalist id="twicPlayers"></datalist>
                 <select id="twicIssue" aria-label="TWIC issue" disabled>
-                  <option value="">All issues for a player</option>
+                  <option value="">All issues</option>
                 </select>
                 <small
-                  >A player or filter searches all issues unless you choose a week. With neither, browse the
-                  latest week. Compiled by Mark Crowther for
+                  >Search the full archive or choose a week to browse and download its PGN.
+                  Compiled by Mark Crowther for
                   <a href="https://theweekinchess.com/twic" target="_blank" rel="noreferrer">TWIC</a>.
                   <a
                     href="https://github.com/julianlandaw/chess#the-week-in-chess"
@@ -318,6 +318,7 @@
                 required
                 disabled
               />
+              <small>Search all months, newest first. Choose a month in the results to narrow the search.</small>
             </details>
             <details class="database-choice" name="database" data-source="lichess">
               <summary id="useLichess">Lichess</summary>
@@ -331,6 +332,7 @@
                 required
                 disabled
               />
+              <small>Games load newest first. You can filter by month while the rest of the account loads.</small>
             </details>
             <details id="gameFilters">
               <summary>Position, ratings &amp; color</summary>
@@ -348,8 +350,7 @@
                   <button class="text-button" type="button" id="useReviewBoard">Use review board</button>
                 </div>
                 <small
-                  >Matches the pieces, turn, castling rights and legal en passant captures, in any move order.
-                  Online searches check the loaded games only.</small
+                  >Matches the pieces, turn, castling rights and legal en passant captures, in any move order.</small
                 >
                 <label
                   >Player’s color

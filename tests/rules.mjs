@@ -145,24 +145,50 @@ test('historical search resolves only listed players and events and separates PG
   assert.equal(local(games[0]).moves.length, 2);
 });
 
-test('Lichess reads NDJSON and pages from the last timestamp, including skipped variants', async (t) => {
-  const rows = Array.from({ length: 20 }, (_, i) => ({
+test('Lichess streams the full archive across split lines, skipped variants and month boundaries', async (t) => {
+  const rows = Array.from({ length: 125 }, (_, i) => ({
     id: 'game' + i,
     variant: i === 19 ? 'atomic' : 'standard',
-    createdAt: 2000000000000 - i,
+    createdAt: Date.UTC(2025, 0, 1) + 10 - i,
     pgn: i === 0 ? samplePgn.replaceAll('1-0', '*') : samplePgn,
   }));
   const fetcher = t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(options.headers.Accept, 'application/x-ndjson');
     assert.equal(options.credentials, 'omit');
+    assert.equal(new URL(url).searchParams.has('max'), false);
     if (url.includes('until=')) return new Response('');
-    return new Response(rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+    const text = rows.map((row) => JSON.stringify(row)).join('\r\n\n');
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          for (let i = 0; i < text.length; i += 499)
+            controller.enqueue(new TextEncoder().encode(text.slice(i, i + 499)));
+          controller.close();
+        },
+      }),
+    );
   });
-  const { games, until } = await GameDatabase.lichess('@Alice');
-  assert.equal(games.length, 18);
-  assert.equal(until, 1999999999980);
-  assert.deepEqual(await GameDatabase.lichess('Alice', until), { games: [], until: null });
+  const batches = [];
+  await GameDatabase.lichess('@Alice', undefined, (games, cursor) => batches.push({ games, cursor }));
+  assert.deepEqual(
+    batches.map((b) => b.games.length),
+    [20, 100, 3],
+  );
+  const games = batches.flatMap((b) => b.games);
+  assert.equal(games[0].month, '2025/01');
+  assert.equal(games.at(-1).month, '2024/12');
+  assert.equal(games.at(-1).id, 'lichess-game124');
+  const until = batches[0].cursor;
+  assert.equal(until, rows[21].createdAt);
+  await GameDatabase.lichess('Alice', undefined, () => assert.fail('empty stream'), until);
   assert.ok(fetcher.mock.calls[1].arguments[0].includes('until=' + until));
+});
+
+test('only known calendar months appear in the date filter', () => {
+  assert.equal(GameDatabase.monthKey('1972.07.??'), '1972/07');
+  assert.equal(GameDatabase.monthKey('2024-02-02'), '2024/02');
+  for (const date of ['1992.??.??', '????.??.??', '1992.13.00', undefined])
+    assert.equal(GameDatabase.monthKey(date), '');
 });
 
 test('Chess.com requests an archive month from the API and skips non-chess games', async (t) => {
@@ -171,7 +197,7 @@ test('Chess.com requests an archive month from the API and skips non-chess games
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (url === base + 'archives')
       return Response.json({
-        archives: [base + '2024/02', 'https://other.invalid/2024/03', base + '2024/99'],
+        archives: [base + '2024/02', 'https://other.invalid/2024/03', base + '2024/99', base + '2024/02'],
       });
     assert.equal(url, base + '2024/03');
     return Response.json({ games: [game, { ...game, rules: 'chess960' }] });
@@ -180,6 +206,7 @@ test('Chess.com requests an archive month from the API and skips non-chess games
   assert.deepEqual(months, ['2024/03', '2024/02']);
   await assert.rejects(GameDatabase.chesscom('Alice', '../path'));
   const games = await GameDatabase.chesscom('Alice', months[0]);
+  assert.equal(games[0].month, '2024/03');
   assert.deepEqual(
     games.map((g) => g.id),
     ['chesscom-daily-123'],
