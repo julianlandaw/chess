@@ -1,47 +1,209 @@
 /* Study and library tools share the board palette. */
-#board,.position-preview{position:relative}
-.board-marks{position:absolute;width:100%;height:100%;inset:0;z-index:6;pointer-events:none}
-.study-grid,.study-row,.study-stack,.line-trail{
-  display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0;min-width:0;
+#board,
+.position-preview {
+  position: relative;
 }
-.study-stack{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:10px}
-.study-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
-.study-tools,.study-stack{font-size:13px}
-.study-tools{margin:12px 0;padding:10px 12px;background:#1c211b;border:1px solid var(--line);border-radius:8px}
-.study-tools summary{cursor:pointer;color:var(--ink);font-weight:600}
-.study-tools[open] summary{margin-bottom:10px}
-.study-row label,.study-grid label,.study-stack label{display:grid;min-width:0;gap:5px;font-size:12px;color:var(--muted)}
-.study-grid .check{display:flex;align-items:center;min-height:38px}
-.study-row>*{max-width:100%}
-.study-row>label{flex:1 1 105px}
-:is(.study-row,.study-grid,.study-stack) :is(input:not([type=checkbox]),select,textarea){
-  min-width:0;max-width:100%;width:100%;font:inherit;background:#161c16;color:var(--ink);border:1px solid #495143;border-radius:6px;padding:9px;
+.board-marks {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
 }
-.study-row>select{flex:1 1 95px}
-:is(.study-tools,.study-row,.study-stack) small{font-size:12px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
-.study-stack .study-row,.line-trail{margin:2px 0}
-.study-row .mini-button,.line-trail button{height:auto;min-height:35px;padding:6px 9px;white-space:normal;overflow-wrap:anywhere}
-.study-row button:is([aria-current=step],[aria-pressed=true]),.line-trail [aria-current=step]{background:var(--accent);color:#201e15;opacity:1}
-#positionNote:not(:empty){white-space:pre-wrap;color:#f4d498;overflow-wrap:anywhere;padding:10px 0;font-size:14px}
-#studyLines{max-height:175px;overflow:auto}
-#studyLines:empty,.study-row:empty{display:none}
-#studyEditor{padding:10px;border-radius:8px;background:#1b211b}
-#playDialog{width:min(370px,95vw);padding:18px;overflow:auto}
-#playDialog h2,#playPreview p{text-align:center;margin:3px}
-#playPreview .position-preview{margin:0 auto 8px}
-#playForm .primary-button{flex:1;margin:0}
-#retryPosition{margin:10px 16px}
-#explorer small,#criticalMoves small{flex-basis:100%}
-.explore-move{background:#354032;border:1px solid #485a42;border-radius:5px;color:#f5d18d;font:inherit;cursor:pointer;padding:6px 9px}
-#criticalMoves{padding-bottom:6px}
-#gameBrowser{overflow-wrap:anywhere}
-@media(max-width:660px){
- :is(.study-row,.study-grid,.study-stack) :is(input:not([type=checkbox]),select,textarea){font-size:16px}
- .explore-move{min-height:36px}
+.study-grid,
+.study-row,
+.study-stack,
+.line-trail {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  min-width: 0;
 }
-.folder-picker{border:1px solid var(--line);background:#252b22;color:var(--muted);max-width:100%;font-size:12px;padding:6px;border-radius:4px;margin:6px 0}
-#libraryTools .study-tools{margin:0}
-#saved-games .saved-game{min-width:0}
-#playDialog::backdrop{background:#10140fad}
-.training-modes{grid-template-columns:repeat(2,minmax(0,1fr))}
-#dueTools{display:flex;gap:6px;align-items:center;color:var(--muted);font-size:13px;margin-bottom:10px}
+.study-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 10px;
+}
+.study-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+.study-tools,
+.study-stack {
+  font-size: 13px;
+}
+.study-tools {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #1c211b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.study-tools summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+}
+.study-tools[open] summary {
+  margin-bottom: 10px;
+}
+.study-row label,
+.study-grid label,
+.study-stack label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.study-grid .check {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+}
+.study-row > * {
+  max-width: 100%;
+}
+.study-row > label {
+  flex: 1 1 105px;
+}
+:is(.study-row, .study-grid, .study-stack) :is(input:not([type='checkbox']), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  font: inherit;
+  background: #161c16;
+  color: var(--ink);
+  border: 1px solid #495143;
+  border-radius: 6px;
+  padding: 9px;
+}
+.study-row > select {
+  flex: 1 1 95px;
+}
+:is(.study-tools, .study-row, .study-stack) small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.study-stack .study-row,
+.line-trail {
+  margin: 2px 0;
+}
+.study-row .mini-button,
+.line-trail button {
+  height: auto;
+  min-height: 35px;
+  padding: 6px 9px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.study-row button:is([aria-current='step'], [aria-pressed='true']),
+.line-trail [aria-current='step'] {
+  background: var(--accent);
+  color: #201e15;
+  opacity: 1;
+}
+#positionNote:not(:empty) {
+  white-space: pre-wrap;
+  color: #f4d498;
+  overflow-wrap: anywhere;
+  padding: 10px 0;
+  font-size: 14px;
+}
+#studyLines {
+  max-height: 175px;
+  overflow: auto;
+}
+#studyLines:empty,
+.study-row:empty {
+  display: none;
+}
+#studyEditor {
+  padding: 10px;
+  border-radius: 8px;
+  background: #1b211b;
+}
+#playDialog {
+  width: min(370px, 95vw);
+  padding: 18px;
+  overflow: auto;
+}
+#playDialog h2,
+#playPreview p {
+  text-align: center;
+  margin: 3px;
+}
+#playPreview .position-preview {
+  margin: 0 auto 8px;
+}
+#playForm .primary-button {
+  flex: 1;
+  margin: 0;
+}
+#retryPosition {
+  margin: 10px 16px;
+}
+#explorer small,
+#criticalMoves small {
+  flex-basis: 100%;
+}
+.explore-move {
+  background: #354032;
+  border: 1px solid #485a42;
+  border-radius: 5px;
+  color: #f5d18d;
+  font: inherit;
+  cursor: pointer;
+  padding: 6px 9px;
+}
+#criticalMoves {
+  padding-bottom: 6px;
+}
+#gameBrowser {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 660px) {
+  :is(.study-row, .study-grid, .study-stack) :is(input:not([type='checkbox']), select, textarea) {
+    font-size: 16px;
+  }
+  .explore-move {
+    min-height: 36px;
+  }
+}
+.folder-picker {
+  border: 1px solid var(--line);
+  background: #252b22;
+  color: var(--muted);
+  max-width: 100%;
+  font-size: 12px;
+  padding: 6px;
+  border-radius: 4px;
+  margin: 6px 0;
+}
+#libraryTools .study-tools {
+  margin: 0;
+}
+#saved-games .saved-game {
+  min-width: 0;
+}
+#playDialog::backdrop {
+  background: #10140fad;
+}
+.training-modes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#dueTools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 10px;
+}

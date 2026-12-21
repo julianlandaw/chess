@@ -35,7 +35,7 @@ def name_prefix(name):
 
 
 def read_openings(db, indexes):
-    """The local index ends with one opening code per score, in game ID order."""
+    """The local index ends with opening code and move count pairs in game ID order."""
     openings, sizes = {}, {}
     for base, path in indexes.items():
         with path.open('rb') as source:
@@ -50,7 +50,7 @@ def read_openings(db, indexes):
                 (base, base + GROUP),
             ):
                 codes = array('H')
-                codes.fromfile(source, games)
+                codes.fromfile(source, games * 2)
                 if sys.byteorder != 'little':
                     codes.byteswap()
                 openings[issue] = codes
@@ -69,7 +69,8 @@ def export(db, output, position_folder):
     def rated(row, side=None):
         issue, index = divmod(row[0], STRIDE)
         table = ratings[issue]
-        return (*row, table[index * 2], table[index * 2 + 1], side, openings[issue][index])
+        codes = openings[issue]
+        return (*row, table[index * 2], table[index * 2 + 1], side, codes[index * 2], codes[index * 2 + 1])
 
     for number, count in db.execute('SELECT number, games FROM issues ORDER BY number'):
         base = number * STRIDE

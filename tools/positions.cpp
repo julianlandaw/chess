@@ -99,7 +99,7 @@ int main() {
     std::cin.tie(nullptr);
     std::vector<std::vector<uint64_t>> buckets(65536);
     std::vector<std::vector<uint16_t>> moves(65536);
-    std::vector<uint16_t> openings;
+    std::vector<uint16_t> openings, lengths;
     std::string record;
     std::vector<Entry> keys;
     unsigned games = 0, variants = 0, skipped = 0;
@@ -109,6 +109,7 @@ int main() {
         string_view pgn(record);
         pgn.remove_prefix(pgn.find('\n') + 1);
         openings.push_back(0);
+        lengths.push_back(0);
         if (chess960(pgn)) {
             ++variants;
             continue;
@@ -120,6 +121,8 @@ int main() {
             continue;
         }
         ++games;
+        // Count pairs before repeated positions are removed. keys includes the initial board.
+        lengths.back() = keys.size() / 2;
         // A repeated position counts once, with its earliest continuation.
         std::stable_sort(keys.begin(), keys.end(), [](auto a, auto b) { return a.key < b.key; });
         for (auto it = keys.begin(); it != keys.end(); ++it) {
@@ -142,7 +145,10 @@ int main() {
     // Parallel columns keep posting offsets usable by older readers. The
     // exporter copies the opening codes into week and player metadata.
     for (const auto& bucket : moves) for (auto v : bucket) write(v, 2);
-    for (auto v : openings) write(v, 2);
+    for (size_t i = 0; i < openings.size(); ++i) {
+        write(openings[i], 2);
+        write(lengths[i], 2);
+    }
     std::cerr << games << " games, " << offset << " positions, " << variants
               << " Chess960, " << skipped << " unplayable\n";
     return std::cout && std::cin.eof() ? 0 : 1;

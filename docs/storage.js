@@ -30,6 +30,25 @@
         temporary.set(key, null);
       }
     },
+    // During restore an in-memory fallback would be lost on reload. Keep the
+    // old values if even one setting cannot be written.
+    replace(entries) {
+      const before = entries.map(([key]) => [key, localStorage.getItem(key)]);
+      let written = 0;
+      try {
+        for (const [key, value] of entries) {
+          if (value == null) localStorage.removeItem(key);
+          else localStorage.setItem(key, JSON.stringify(value));
+          written++;
+        }
+      } catch (error) {
+        const changed = before.slice(0, written);
+        for (const [key] of changed) localStorage.removeItem(key);
+        for (const [key, value] of changed) if (value !== null) localStorage.setItem(key, value);
+        throw error;
+      }
+      for (const [key] of entries) temporary.delete(key);
+    },
   };
 })();
 
@@ -43,31 +62,38 @@ const Library = (() => {
     drills: 'drills.v1',
     size: 'boardSize.v2',
     flip: 'flipped.v1',
-    training:'training.v1',
-    repertoire:'repertoire.v1',
-    searches:'searches.v1',
-    collections:'collections.v1',
-    analysis:'analysis.v1',
+    training: 'training.v1',
+    repertoire: 'repertoire.v1',
+    searches: 'searches.v1',
+    collections: 'collections.v1',
+    analysis: 'analysis.v1',
   };
   const key = (name) => 'quietKnight.' + keys[name];
   const read = (name, otherwise) => QKStorage.read(key(name), otherwise);
   const write = (name, value) => QKStorage.write(key(name), value);
   const list = (name) => {
-    if(name==='games' && typeof Vault!=='undefined') return Vault.list();
+    if (name === 'games' && typeof Vault !== 'undefined') return Vault.list();
     const data = read(name, []);
     return Array.isArray(data) ? data.filter((item) => item && typeof item === 'object') : [];
   };
   function upsert(name, item, limit) {
     return write(name, [item, ...list(name).filter((s) => s.id !== item.id)].slice(0, limit));
   }
-  function archive(session) {
-    if (!session.moves.length && !session.end && session.startFen === Rules.start && !session.study?.lines.length && !Object.keys(session.study?.notes||{}).length) return;
-    const data=session.serialize();
-    if(typeof Vault==='undefined') return upsert('games',data,Infinity);
-    const existing=Vault.find(data.id);
-    if(existing){
-      data.collection=existing.collection;
-      if(existing.pgn===data.pgn && !data.study) data.study=existing.study;
+  function archive(session, edited = false) {
+    if (
+      !session.moves.length &&
+      !session.end &&
+      session.startFen === Rules.start &&
+      !session.study?.lines.length &&
+      !Object.keys(session.study?.notes || {}).length
+    )
+      return;
+    const data = session.serialize();
+    if (typeof Vault === 'undefined') return upsert('games', data, Infinity);
+    const existing = Vault.find(data.id);
+    if (existing) {
+      data.collection = existing.collection;
+      if (existing.pgn === data.pgn && !edited) data.study = existing.study ?? data.study;
     }
     return Vault.save(data);
   }
@@ -88,18 +114,18 @@ const Library = (() => {
         plies: relevant.length,
         date: new Date().toISOString(),
         mode: session.mode,
-        imported:session.imported,
+        imported: session.imported,
       },
       100,
     );
     const exercises = list('drills');
     for (const row of mistakes.sort((a, b) => b.loss - a.loss).slice(0, 3)) {
       if (!row.best || !row.verified) continue;
-      const id = (session.imported?'study-':'retry-') + row.fen.split(' ').slice(0, 4).join(' ');
+      const id = (session.imported ? 'study-' : 'retry-') + row.fen.split(' ').slice(0, 4).join(' ');
       if (exercises.some((item) => item.id === id)) continue;
       exercises.unshift({
         id,
-        imported:session.imported,
+        imported: session.imported,
         sourceId: session.id,
         fen: row.fen,
         title: row.theme,
@@ -112,7 +138,12 @@ const Library = (() => {
         repetitions: 0,
       });
     }
-    write('drills', exercises.slice(0, 60));
+    // Retain explicitly saved puzzles even after many automatic reviews.
+    let automatic = 0;
+    write(
+      'drills',
+      exercises.filter((d) => d.manual || ++automatic <= 60),
+    );
   }
   function practice(id, solved) {
     const drills = list('drills');
@@ -121,6 +152,19 @@ const Library = (() => {
     card.repetitions = solved ? card.repetitions + 1 : 0;
     card.due = solved ? Date.now() + 86400000 * Math.min(30, 2 ** (card.repetitions - 1)) : 0;
     write('drills', drills);
+    return card.due;
   }
-  return { read, write, list, archive, record, practice, remove: (name) => QKStorage.remove(key(name)) };
+  function restore(settings) {
+    QKStorage.replace(Object.entries(settings).map(([name, value]) => [key(name), value]));
+  }
+  return {
+    read,
+    write,
+    list,
+    archive,
+    record,
+    practice,
+    restore,
+    remove: (name) => QKStorage.remove(key(name)),
+  };
 })();

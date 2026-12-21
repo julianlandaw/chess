@@ -23,7 +23,11 @@ onmessage = async ({ data: { file, player, issue, filters, month, query, batchSi
         const text = archive.entry(row).search;
         if (!query.every((word) => text.includes(word))) continue;
       }
-      if((filters.minMoves||filters.maxMoves) && !GameDatabase.lengthMatches(await archive.entry(row).readPgn(),filters))continue;
+      if (filters.minMoves || filters.maxMoves) {
+        // Older archives lack the metadata. Read those scores in compressed blocks.
+        const pgn = row[12] ? null : await archive.entry(row).readPgn();
+        if (!GameDatabase.lengthMatches(pgn, filters, row[12])) continue;
+      }
       stats.add(row[6], row[8], row[9], row[10], row[11]);
       if (stats.total <= batchSize) first.push(row);
       else {

@@ -34,7 +34,7 @@ def build(output):
         zip_path = Path(d) / 'twic.zip'
         with zipfile.ZipFile(zip_path, 'w') as z:
             games = [game('Café,A', 'Bishop,B', 12345, 54321, 2012, i + 1) for i in range(65)]
-            games[0] = games[0].replace('[ECO', '[Variant "Chess960"]\n[ECO')
+            games[0] = games[0].replace('[ECO', '[Variant "chess 960"]\n[ECO')
             text = '\n\n\t'.join(games).replace('Open"]', 'Open"] ').replace('\n', '\r\n')
             z.writestr('a.PGN', text.encode('cp1252'))
         assert index_issue(db, 920, zip_path) == 65

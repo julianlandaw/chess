@@ -54,6 +54,31 @@ const Analysis = (() => {
     }
     return san.join(' ');
   }
+  // Describe the concrete opportunity on the best move, leaving quiet
+  // positional mistakes grouped by phase of the game.
+  function missedTactic(fen, best) {
+    if (!best) return;
+    const board = new Chess(fen);
+    const m = board.move(Rules.move(best));
+    if (!m) return;
+    if (m.promotion) return 'Missed promotion';
+    if (m.piece === 'n' || m.piece === 'p') {
+      const file = m.to.charCodeAt(0) - 97,
+        rank = Number(m.to[1]);
+      let targets = 0;
+      for (const sq of board.SQUARES) {
+        const x = Math.abs(sq.charCodeAt(0) - 97 - file),
+          y = Number(sq[1]) - rank;
+        if (m.piece === 'n' ? x * Math.abs(y) !== 2 : x !== 1 || y !== (m.color === 'w' ? 1 : -1)) continue;
+        const victim = board.get(sq);
+        if (victim && victim.color !== m.color && victim.type !== 'p') targets++;
+      }
+      if (targets >= 2) return m.piece === 'n' ? 'Missed knight fork' : 'Missed pawn fork';
+    }
+    if (m.san.endsWith('#')) return 'Missed mate';
+    if (m.san.endsWith('+')) return 'Missed check';
+    if (m.captured) return 'Missed capture';
+  }
   function row(move, position, before, after) {
     const fen = position.fen,
       best = before.pv?.[0],
@@ -66,11 +91,12 @@ const Analysis = (() => {
         ? 'Missed mate'
         : n >= 80 && b?.winner
           ? 'Allowed mate'
-          : fen.split(' ')[0].replace(/[^a-zA-Z]/g, '').length <= 10
-            ? 'Endgame'
-            : Number(fen.split(' ')[5]) <= 10
-              ? 'Opening'
-              : 'Middlegame';
+          : (n >= 80 && missedTactic(fen, best)) ||
+            (fen.split(' ')[0].replace(/[^a-zA-Z]/g, '').length <= 10
+              ? 'Endgame'
+              : Number(fen.split(' ')[5]) <= 10
+                ? 'Opening'
+                : 'Middlegame');
     return {
       move,
       fen,
@@ -83,15 +109,15 @@ const Analysis = (() => {
     };
   }
 
-  async function review(session, engine, progress,{depth=8,moveTime=0}={}) {
+  async function review(session, engine, progress, { depth = 8, moveTime = 0 } = {}) {
     const moves = session.moves.slice(),
-      positions = Rules.timeline(session.startFen, moves,!!session.boardEnd);
+      positions = Rules.timeline(session.startFen, moves, !!session.boardEnd);
     const sequence = moves.map(Rules.uci);
     const values = [];
     async function search(i, deep = false) {
       const pos = positions[i];
       if (pos.end) return { score: evaluation(pos), deep: true };
-      const result = await engine.analyze(pos.fen, depth+(deep?3:0), 1, 20, {
+      const result = await engine.analyze(pos.fen, depth + (deep ? 3 : 0), 1, 20, {
         moveTime,
         startFen: session.startFen,
         moves: sequence.slice(0, i),
@@ -146,5 +172,17 @@ const Analysis = (() => {
     const options = result.lines.filter((l) => l.kind !== 'mate' && top.score - l.score <= limit);
     return options[Math.floor(random() * options.length)]?.pv[0] || result.bestMove;
   }
-  return { evaluation, format, percent, loss, grade, accuracy, variation, review, acceptable, computerMove };
+  return {
+    evaluation,
+    format,
+    percent,
+    loss,
+    grade,
+    accuracy,
+    variation,
+    missedTactic,
+    review,
+    acceptable,
+    computerMove,
+  };
 })();

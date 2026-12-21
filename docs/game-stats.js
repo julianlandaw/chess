@@ -192,11 +192,11 @@ function renderNextMoves(stats, moves, position, open, explore) {
     for (const move of entries) {
       const row = body.insertRow();
       const name = element('th', '');
-      if(explore){
-        const choose=button(move.san,()=>explore(move.san),'explore-move');
-        choose.title='Explore '+move.san;
+      if (explore) {
+        const choose = button(move.san, () => explore(move.san), 'explore-move');
+        choose.title = 'Explore ' + move.san;
         name.append(choose);
-      }else name.textContent=move.san;
+      } else name.textContent = move.san;
       name.scope = 'row';
       row.append(name);
       row.insertCell().textContent = move.total.toLocaleString();

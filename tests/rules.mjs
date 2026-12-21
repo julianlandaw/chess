@@ -7,6 +7,7 @@ for (const name of [
   'chess',
   'clock',
   'game',
+  'notation',
   'puzzles',
   'analysis',
   'engine-controller',
@@ -434,6 +435,97 @@ test('mainline PGN with comments, variations, annotations, castling and a result
   assert.equal(local({ pgn: g.pgn }).moves.length, 7);
   for (const pgn of ['1. e4 e4', '[Result "1-0"]\n\n1. e4 0-1', '1. f3 e5 2. g4 Qh4# 1-0'])
     assert.throws(() => local({ pgn }));
+});
+test('annotated games preserve nested variations, final continuations and board marks', () => {
+  const pgn =
+    '[Event "Study"]\n\n{Plan [%cal Ge2e4] [%csl Rd4]} 1.e4 ! e5 (1...c5 2.Nf3 (2.Nc3 $5) d6) 2.Nf3 {Develop} *';
+  const g = local({ imported: true, pgn });
+  assert.deepEqual(g.study.notes[''], { text: 'Plan', shapes: ['Ge2e4', 'Rd4'] });
+  assert.equal(g.study.notes.e2e4.mark, '!');
+  assert.equal(g.study.notes['e2e4 c7c5 b1c3'].mark, '!?');
+  assert.equal(g.study.lines.length, 2);
+  const main = g.moves.map(Rules.uci);
+  Notation.addLine(g.study, main.concat('b8c6'), main);
+  Notation.addLine(g.study, main.concat('b8c6', 'f1b5'), main);
+  assert.equal(g.study.lines.length, 3);
+  const exported = Notation.exportGame(g);
+  const copy = local({ imported: true, pgn: exported });
+  assert.equal(copy.pgn, g.pgn);
+  assert.deepEqual(copy.study.notes, g.study.notes);
+  assert.deepEqual(copy.study.lines.sort(), g.study.lines.sort());
+  const shortLine = g.study.lines.find((line) => line.at(-1) === 'b1c3');
+  g.study.notes['e2e4 c7c5'] = { text: 'Shared' };
+  Notation.removeLine(g.study, shortLine, main);
+  assert.ok(!g.study.notes['e2e4 c7c5 b1c3']);
+  assert.equal(g.study.notes['e2e4 c7c5'].text, 'Shared');
+  assert.equal(g.study.lines.length, 2);
+  assert.deepEqual(Notation.split(exported + '\n\n' + samplePgn), [exported, samplePgn]);
+  assert.throws(() => local({ imported: true, pgn: '1.e4 (1.e5) *' }), /Illegal variation/);
+});
+test('recorded games may continue after claimable draws and return to the same position', () => {
+  const pgn = '1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 Nf6 4. Ng1 Ng8';
+  const g = local({ pgn: pgn + ' 5. e4 1-0', imported: true });
+  assert.equal(g.end.result, '1-0');
+  assert.equal(Rules.timeline(g.startFen, g.moves)[8].end, null);
+  assert.equal(local({ pgn: pgn + ' 0-1', imported: true }).boardEnd, null);
+  assert.equal(
+    local({ pgn: '1. e4 Nf6 2. Nf3 Ng8 3. Ng1 Nf6 4. Nf3 Ng8 5. Ng1' }).end.reason,
+    'Threefold repetition',
+  );
+  assert.equal(
+    local({ pgn: pgn + ' 5. Nf3 Nf6 6. Ng1 Ng8 7. Nf3 Nf6 8. Ng1 Ng8 *', imported: true }).end.reason,
+    'Fivefold repetition',
+  );
+  assert.throws(
+    () => local({ imported: true, startFen: '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1', pgn: '1-0' }),
+    /conflicts/,
+  );
+  for (const variant of ['chess 960', 'Chess960', 'Fischer Random', 'Fischer-Random Chess']) {
+    assert.throws(() => local({ imported: true, pgn: '[Variant "' + variant + '"]\n\n1. e4 *' }), /Chess960/);
+  }
+});
+test('database filters combine names, date range, opening code, event and main-line length', () => {
+  const g = {
+    white: 'José Garcia',
+    black: 'Brown, Alice',
+    event: 'Spring Open',
+    eco: 'A07',
+    date: '2001.04.25',
+  };
+  const f = {
+    whiteName: 'jose',
+    blackName: 'brown',
+    eventName: 'open',
+    ecoCode: 'a0',
+    dateFrom: '2001-04-25',
+    dateTo: '2001-05-01',
+  };
+  assert.ok(GameDatabase.matches(g, f));
+  for (const changed of [
+    { whiteName: 'alice' },
+    { blackName: 'garcia' },
+    { eventName: 'summer' },
+    { ecoCode: 'A08' },
+    { dateTo: '2001-04-24' },
+    { dateFrom: '2001-04-26' },
+  ])
+    assert.ok(!GameDatabase.matches(g, { ...f, ...changed }));
+  const score = '1.e4 (1.d4 d5 2.c4 e6) e5 2.Nf3 *';
+  assert.ok(GameDatabase.lengthMatches(score, { minMoves: 2, maxMoves: 2 }));
+  assert.ok(!GameDatabase.lengthMatches(score, { minMoves: 3 }));
+  assert.ok(!GameDatabase.lengthMatches(score, { maxMoves: 1 }));
+});
+test('tactical labels describe what the recommended move does on the board', () => {
+  for (const [id, label] of [
+    ['royal-fork', 'Missed knight fork'],
+    ['pawn-fork', 'Missed pawn fork'],
+    ['escort', 'Missed promotion'],
+    ['ladder', 'Missed mate'],
+  ]) {
+    const puzzle = QK_PUZZLES.find((p) => p.id === id);
+    assert.equal(Analysis.missedTactic(puzzle.fen, puzzle.line[0]), label);
+  }
+  assert.equal(Analysis.missedTactic(Rules.start, 'e2e4'), undefined);
 });
 test('practice exercises and reviews deduplicate and schedule the next attempt', () => {
   const g = local({ pgn: '1. e4 e5' });

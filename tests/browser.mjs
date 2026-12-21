@@ -103,12 +103,18 @@ async function until(test, ms = 15000) {
     } catch {}
     await delay(50);
   }
-  console.error(errors,await js('[document.body.dataset.ready,document.getElementById("liveStatus")?.textContent,document.getElementById("liveDepth")?.textContent]'));
+  console.error(
+    errors,
+    await js(
+      '[document.body.dataset.ready,document.getElementById("liveStatus")?.textContent,document.getElementById("liveDepth")?.textContent]',
+    ),
+  );
   throw Error('wait failed ' + test);
 }
 async function load(page = 'index.html?selftest=1') {
   await send('Page.navigate', { url: base + page });
   await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + page));
+  if (page.startsWith('index.html')) await until('document.body.dataset.ready==="true"');
 }
 async function tab(name) {
   await js('document.querySelector(\'.tab-button[data-tab="' + name + '"]\').click()');
@@ -428,6 +434,7 @@ async function testCustomClock() {
 }
 async function clean() {
   await tab('games');
+  await js('Promise.all(["games","reports","cache"].map(k=>Vault.clear(k)))');
   await js('localStorage.clear()');
   await load('index.html?trial=' + Date.now());
   await until('engine.ready||engine.failed');
@@ -710,6 +717,28 @@ async function testGameSearch() {
   ]);
   await selectMonth('2024/02');
   await checkNextMoves('Chess.com replies in one month after e4', [['e5', '1', '100.0%', '1', '0', '0']]);
+  await js('window.requestCount=requests.length;document.querySelector(".explore-move").click()');
+  await until('!$("exportResults").disabled && document.querySelector("#chesscomResults article")');
+  await check(
+    'opening explorer retains month, player, rating and color',
+    'document.querySelector("#chesscomResults select").value==="2024/02" && $("positionFen").value.includes("4p3") && $("whiteMin").value==="2050" && $("chesscomName").value==="Bob" && $("playerSide").value==="w"',
+  );
+  for (const index of [0, 1, 0]) {
+    await js('$("explorer").children[' + index + '].click()');
+    await until('!$("exportResults").disabled && document.querySelector("#chesscomResults article")');
+  }
+  await checkNextMoves('back and forward revisit the original replies', [
+    ['e5', '1', '100.0%', '1', '0', '0'],
+  ]);
+  await check('exploration uses cached downloads', 'requests.length===window.requestCount');
+  await change('queryName', 'Sicilian ideas');
+  await click('rememberSearch');
+  await click('clearFilters');
+  await click('reuseSearch');
+  await check(
+    'saved searches restore filters',
+    '$("whiteMin").value==="2050" && $("playerSide").value==="w" && $("positionFen").value.includes("4P3")',
+  );
   await js('document.querySelector("#chesscomResults article button").click()');
   await until('tab==="review"');
   await check(
@@ -787,9 +816,34 @@ async function testTwic() {
   await send('DOM.setFileInputFiles', { nodeId, files: [file] });
   await until('$("twicIssue").options.length===4');
   await check('open a private TWIC index', '$("twicStatus").textContent.includes("571 games")');
+  await check(
+    'all issues and the latest numbered issue have distinct labels',
+    '$("twicIssue").selectedOptions[0].text==="All issues" && $("twicIssue").options[1].text.startsWith("Latest · 1675")',
+  );
+  await change('eventName', 'spring');
+  await change('whiteName', 'Rook');
+  await change('blackName', 'Knight');
+  await change('ecoCode', 'C2');
+  await change('dateFrom', '2013-01-01');
+  await change('dateTo', '2013-01-01');
+  await change('minMoves', '3');
+  await click('searchGames');
+  await until(
+    '!$("exportResults").disabled && document.querySelector(".stats-total")?.textContent==="1 game"',
+  );
+  await check(
+    'combined TWIC filters include repeated positions in move count',
+    'document.querySelector("#twicResults article").textContent.includes("Spring Finals")',
+  );
+  await click('clearFilters');
   await click('searchGames');
   await until('$("twicResults").querySelector("article")');
   await until('document.querySelector(".stats-total")?.textContent==="571 games"');
+  await until('!$("exportResults").disabled');
+  const pgn = await captureDownload('exportResults');
+  assert.equal(pgn.match(/\[Event "/g).length, 571);
+  assert.equal(pgn.match(/\[Event "Spring Finals"/g).length, 5);
+  console.log('PASS filtered export includes results beyond the first 500');
   await check(
     'default to all TWIC issues',
     '$("twicResults").textContent.includes("TWIC 1675") && $("twicResults").textContent.includes("All issues")',
@@ -1101,6 +1155,10 @@ try {
   );
   await check('graph and evaluation bar', 'document.querySelector("#evalGraph svg") && !$("evalBar").hidden');
   await check(
+    'critical positions marked on graph',
+    'document.querySelector("#evalGraph circle") && document.querySelector("#criticalMoves button")',
+  );
+  await check(
     'two numbered review rows with four graded moves',
     `
     document.querySelectorAll("#review-list .review-row").length===2 &&
@@ -1361,6 +1419,7 @@ try {
     await check('mobile width ' + name, 'document.documentElement.scrollWidth<=innerWidth');
     await shot('mobile-' + name);
   }
+  await testStudies();
   assert.deepEqual(errors, []);
 } finally {
   // Let Chrome finish writing its profile. The launcher can exit before its
@@ -1389,3 +1448,224 @@ try {
   }
 }
 console.log('Browser suite passed');
+
+async function captureDownload(id) {
+  await js(`window.download=null;
+    window.normalClick=HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click=function(){window.download=fetch(this.href).then(response=>response.text())};void 0`);
+  try {
+    await click(id);
+    await until('!!window.download');
+    return await js('window.download');
+  } finally {
+    await js('HTMLAnchorElement.prototype.click=window.normalClick;void 0');
+  }
+}
+
+async function testStudies() {
+  await size(1280, 850);
+  await clean();
+  await local();
+  await moves('e2', 'e4', 'e7', 'e5');
+  const primary = sid;
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', background: true });
+  sid = (await send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+  await load('index.html?second=1');
+  const other = sid;
+  sid = primary;
+  await moves('g1', 'f3');
+  sid = other;
+  await send('Page.navigate', { url: 'about:blank' });
+  await until('location.href==="about:blank"');
+  sid = primary;
+  await send('Target.closeTarget', { targetId });
+  await check('an older tab closing preserves newer moves', 'Library.read("current").plies===3');
+  await js('window.original=session.id');
+  await click('newGame');
+  await tab('games');
+  await js('document.querySelector(".resume-game").click()');
+  await click('undo');
+  await moves('b1', 'c3');
+  await click('newGame');
+  await check(
+    'undo after resume archives both branches',
+    'Vault.find(original).pgn.includes("Nf3") && Vault.list().some(g=>g.parentId===original && g.pgn.includes("Nc3"))',
+  );
+
+  await tab('games');
+  await change('pgnInput', '[White "Lee"]\n[Black "Chen"]\n\n1.e4! e5 2.Nf3 Nc6 *');
+  await click('importPgn');
+  await until('tab==="review"');
+  await check(
+    'imported move symbols appear in the score',
+    'review.moveButtons[0].querySelector("strong").textContent==="e4!"',
+  );
+  await js('review.select(1)');
+  await moves('c7', 'c5');
+  await click('openNotes');
+  await change('noteText', 'Fight for d4');
+  await change('moveMark', '!?');
+  await click('drawMode');
+  await moves('c5', 'd4', 'd4', 'd4');
+  await click('saveStudy');
+  await check(
+    'variation includes text, symbol, arrow and square',
+    'review.note.mark==="!?" && review.note.text==="Fight for d4" && review.source.study.lines.length===1 && document.querySelectorAll("#board .board-marks > *").length===2',
+  );
+  await click('findReviewPosition');
+  await check('leaving review clears drawings', '!document.querySelector(".board-marks")');
+  await tab('review');
+  await check(
+    'review retains variation after a database visit',
+    'review.game.history()[0]==="c5" && review.note.shapes.length===2 && $("drawMode").getAttribute("aria-pressed")==="false"',
+  );
+  await size(320, 730);
+  await js('$("studyEditor").scrollIntoView({block:"center"})');
+  await check('study tools fit a small phone', 'document.documentElement.scrollWidth<=innerWidth');
+  await shot('study-phone');
+  await size(1280, 850);
+  await change('liveLimit', '8');
+  await change('pvCount', '2');
+  await click('engineArrows');
+  await click('liveToggle');
+  await liveLines(2);
+  await until('document.querySelectorAll("#board .board-marks path").length===3');
+  await js('$("keepEngine").firstElementChild.click()');
+  await check(
+    'save an engine variation',
+    'review.source.study.lines.some(line=>line.length>2 && line[1]==="c7c5")',
+  );
+  await click('liveToggle');
+  await change('trainSide', 'b');
+  await click('saveRepertoire');
+  await click('makeDrill');
+  await until('!review.checking && Library.list("drills").some(d=>d.imported)');
+  await tab('puzzles');
+  await js('practice.choose("repertoire")');
+  await until('practice.enabled && practice.step===1');
+  await moves('c7', 'c5');
+  await check(
+    'practice a saved line from Black’s side',
+    'practice.done && Library.read("training")["My lines"].correct===1',
+  );
+  await js('practice.choose("studies");practice.play(Rules.move(practice.expected))');
+  await check(
+    'solved game puzzles are rescheduled',
+    'practice.done && Library.list("drills")[0].due>Date.now()',
+  );
+  await js('$("dueOnly").checked=true;$("dueOnly").onchange()');
+  await check('due-only excludes the solved puzzle', '!practice.item');
+  await tab('review');
+  await change('gradeDepth', '5');
+  await click('analyzeGame');
+  await until('!review.busy && !!review.report', 40000);
+  await tab('games');
+  await load('index.html?tab=games&study=1');
+  await js(
+    '$("localQuery").value="Chen";renderGames();document.querySelector("#saved-games button").click()',
+  );
+  await until('!!review.report && $("analysis-progress").textContent.includes("Saved analysis")');
+  await click('openNotes');
+  await js('$("studyLines").querySelector("button").click()');
+  await check(
+    'saved lines, settings and analysis survive reload',
+    '$("pvCount").value==="2" && review.note.text==="Fight for d4" && review.note.shapes.length===2 && review.report.rows.length===4',
+  );
+  const studied = await captureDownload('exportStudy');
+  assert.match(studied, /c5!\? \{Fight for d4 \[%cal /);
+  const position = await js('review.game.fen()');
+  await click('playHere');
+  await change('playLevel', '2');
+  await change('playTime', 'custom');
+  await change('playSeconds', '72');
+  await change('playBonus', '1.5');
+  await js('$("playForm").requestSubmit()');
+  await check(
+    'play a variation with a custom clock',
+    'tab==="play" && session.level===2 && session.time==="72+1.5" && session.startFen===' +
+      JSON.stringify(position),
+  );
+  await click('retryPosition');
+  await check(
+    'retry uses the same position and clock',
+    '$("playDialog").dataset.fen===session.startFen && $("playTime").value===session.time',
+  );
+  await click('cancelPlay');
+  await change('humanColor', 'b');
+  await until('!engineBusy && session.moves.length===1', 40000);
+  await change('humanColor', 'w');
+  await check(
+    'switching sides after a computer first move keeps the custom setup',
+    'session.game.fen()===' + JSON.stringify(position) + ' && !session.moves.length',
+  );
+  await tab('games');
+  const games = Array.from({ length: 42 }, (_, i) => '[Event "Batch ' + i + '"]\n\n1.d4 d5 *');
+  await change('pgnInput', [...games, games[1]].join('\n\n'));
+  await change('importCollection', 'Queen pawn');
+  await click('importPgn');
+  await until('!$("importPgn").disabled');
+  await check(
+    'batch import deduplicates and keeps over forty games',
+    '$("importFeedback").textContent.includes("42 imported · 1 duplicates")',
+  );
+  await change('localCollection', 'Queen pawn');
+  await check('collection narrows the library', '$("libraryCount").textContent.startsWith("42 of ")');
+  await click('localPlay');
+  await until('$("libraryCount").textContent.startsWith("0 of ")');
+  await js('$("localFen").value=Rules.parse("1.e4 e5 2.Nf3 Nc6").game.fen()');
+  await change('localCollection', '');
+  await until('$("libraryCount").textContent.startsWith("1 of ")');
+  const backup = await captureDownload('backupLibrary');
+  const data = JSON.parse(backup);
+  assert.ok(data.games.length > 42 && data.reports.length === 1 && data.settings.repertoire.length === 1);
+  await clean();
+  await tab('games');
+  await js(`(()=>{const input=$("restoreLibrary"),dt=new DataTransfer();
+    dt.items.add(new File([${JSON.stringify(backup)}],"backup.json",{type:"application/json"}));
+    input.files=dt.files;input.dispatchEvent(new Event("change"))})()`);
+  await until('$("confirmDialog").open');
+  await click('confirmAction');
+  await until('document.body.dataset.ready && tab==="play" && Vault.list().length===' + data.games.length);
+  await check(
+    'restore the current board, reports and progress',
+    'libraryBackup().then(b=>b.reports.length===1 && b.current.time==="72+1.5" && b.settings.repertoire.length===1 && b.settings.training["My lines"].correct===1)',
+  );
+  await check(
+    'a malformed backup is rejected before saving',
+    `libraryBackup().then(b=>{
+    b.settings.repertoire[0].line=["e2e7"];
+    try{prepareRestore(b);return false;}catch{return Library.list('repertoire')[0].line[0]==="e2e4";}
+  })`,
+  );
+  await check(
+    'conflicting backup IDs preserve both scores and move their reports',
+    `libraryBackup().then(b=>{
+    const edited=b.games.find(g=>g.id===b.reports[0][0]);
+    edited.study.notes['e2e4 c7c5'].text='Replacement';
+    const restored=prepareRestore(b);
+    return restored.fresh.length===1 && restored.fresh[0].parentId===edited.id &&
+      restored.reports[0][0]===restored.fresh[0].id && Vault.find(edited.id).study.notes['e2e4 c7c5'].text==='Fight for d4';
+  })`,
+  );
+  await check(
+    'a conflicting write aborts the whole restore batch',
+    `(async()=>{
+    const game=Vault.list()[0];
+    try{await Vault.restore([{...game,id:"test-add"},game],[]);return false;}
+    catch{return !(await Vault.get("games","test-add"));}
+  })()`,
+  );
+  await check(
+    'failed settings restore preserves progress and current board',
+    `(()=>{
+    const original=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key==='quietKnight.current.v2')throw Error("Storage full");
+      return original.call(this,key,value);
+    };
+    try{Library.restore({training:{},current:{}});return false;}
+    catch{return Library.read('training')['My lines'].correct===1 && Library.read('current').time==='72+1.5';}
+    finally{Storage.prototype.setItem=original;}
+  })()`,
+  );
+}

@@ -135,7 +135,8 @@ let preferences = {
   ...Library.read('preferences', {}),
 };
 const restored = Library.read('current', {}) || {};
-let revision=restored.revision || restored.date, detached=false;
+let revision = restored.revision || restored.date,
+  detached = false;
 try {
   session = new GameSession(restored);
 } catch {
@@ -183,10 +184,11 @@ function setLiveAnalysis(enabled) {
 function refreshLiveAnalysis() {
   if (tab === 'review') return review.render();
   if (!liveStockfish.enabled || document.hidden) return;
-  if (tab === 'games' && $('positionFen').value.trim()) {
+  const searching = !$('onlineGames').hidden && $('searchResults').childElementCount;
+  if (tab === 'games' && ($('positionFen').value.trim() || searching)) {
     let game;
     try {
-      game = PositionSearch.readBoard($('positionFen').value);
+      game = PositionSearch.readBoard($('positionFen').value.trim() || Rules.start);
     } catch (error) {
       liveStockfish.release();
       $('liveStatus').textContent = 'Position filter · ' + error.message;
@@ -283,7 +285,7 @@ function renderSidebar() {
   $('gameDecisions').hidden = !moves.length || !!end;
   $('draw').textContent = cpu ? 'End as draw' : 'Agree draw';
   $('postGameEval').hidden = !end || !moves.length;
-  $('retryPosition').hidden=session.startFen===Rules.start;
+  $('retryPosition').hidden = session.startFen === Rules.start;
   $('opponentMode').disabled = locked;
   $('timeControl').disabled = locked;
   $('humanColor').disabled = locked || !cpu;
@@ -308,21 +310,23 @@ function renderSidebar() {
   ledger.scrollTop = ledger.scrollHeight;
   updateClocks();
 }
-function save(changed=true) {
-  const latest=Library.read('current',{})||{};
-  if(detached || (latest.revision || latest.date)!==revision){
+function save(changed = true) {
+  const latest = Library.read('current', {}) || {};
+  if (detached || (latest.revision || latest.date) !== revision) {
     // A passive pagehide from an old tab must never replace newer moves.
-    if(!changed) return;
-    if(!detached){
+    if (!changed) return;
+    if (!detached) {
       session.branch();
-      detached=true;
-      warn('Another tab changed the game. This tab’s moves are saved separately in Games. Reload to open the other game.');
+      detached = true;
+      warn(
+        'Another tab changed the game. This tab’s moves are saved separately in Games. Reload to open the other game.',
+      );
     }
     Library.archive(session);
     return;
   }
-  revision=GameSession.newId();
-  Library.write('current', {...session.serialize(),revision});
+  revision = GameSession.newId();
+  Library.write('current', { ...session.serialize(), revision });
 }
 function stopWork() {
   turnToken++;
@@ -347,11 +351,11 @@ function startClock() {
   if (tab === 'play' && !document.hidden && !session.end && !session.paused && session.moves.length)
     session.clock.start();
 }
-function pauseClock(changed=false) {
-  const running=session.clock.since!==null;
+function pauseClock(changed = false) {
+  const running = session.clock.since !== null;
   tick();
   session.clock.pause();
-  if(running||changed) save(changed);
+  if (running || changed) save(changed);
 }
 function submit(input, computer = false) {
   if (tab !== 'play' || (!computer && !canPlay())) return;
@@ -430,7 +434,7 @@ function syncSettings() {
 }
 function replaceGame(next) {
   if (tab === 'play') pauseClock();
-  if(next.id===session.id && next.pgn!==session.pgn) session.branch();
+  if (next.id === session.id && next.pgn !== session.pgn) session.branch();
   if (next.id !== session.id) Library.archive(session);
   review.reset();
   session = next;
@@ -464,9 +468,14 @@ function switchTab(name, source, index) {
   if (tab === 'play' && name !== 'play') pauseClock();
   if (tab === 'puzzles') practice.cancel();
   if (tab !== name || tab === 'review') setLiveAnalysis(false);
-  if (tab === 'review') review.cancel();
+  if (tab === 'review') {
+    if (review.draft && review.source) saveNote();
+    review.cancel();
+    if ($('drawMode').getAttribute('aria-pressed') === 'true') $('drawMode').click();
+  }
   stopWork();
   tab = name;
+  drawBoardMarks();
   document.body.dataset.tab = name;
   $('liveStockfish').hidden = name === 'puzzles';
   $('gameBrowser').hidden = name !== 'games';
@@ -490,8 +499,7 @@ function switchTab(name, source, index) {
         review.render();
         review.scrollToMove();
       } else review.open(source || session, index);
-    }
-    else if (name === 'puzzles') practice.load(practice.index, true);
+    } else if (name === 'puzzles') practice.load(practice.index, true);
     else {
       showBoard(session.game, {
         history: session.moves,
@@ -538,7 +546,7 @@ function takeback(redo) {
   tick();
   if (redo) session.redoMove();
   else {
-    if(session.moves.length && (session.imported || session.end || Vault.find(session.id))) {
+    if (session.moves.length && (session.imported || session.end || Vault.find(session.id))) {
       Library.archive(session);
       session.branch();
     }
@@ -704,20 +712,21 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => {
   if (tab === 'play') pauseClock();
+  if (tab === 'review' && review.draft) saveNote();
 });
 window.addEventListener('pageshow', startClock);
-async function startApp(){
-await Vault.init();
-initStudy();
-bindPreferences();
-syncSettings();
-bindLibrary();
-bindGameSearch();
-const size = Library.read('size', null);
-boardSizeIsManual = size !== null;
-updateBoardSize(size ?? defaultBoardSize(), false);
-const requested = new URLSearchParams(location.search).get('tab');
-switchTab(['puzzles', 'review', 'games', 'progress'].includes(requested) ? requested : 'play');
-document.body.dataset.ready='true';
+async function startApp() {
+  await Vault.init();
+  initStudy();
+  bindPreferences();
+  syncSettings();
+  bindLibrary();
+  bindGameSearch();
+  const size = Library.read('size', null);
+  boardSizeIsManual = size !== null;
+  updateBoardSize(size ?? defaultBoardSize(), false);
+  const requested = new URLSearchParams(location.search).get('tab');
+  switchTab(['puzzles', 'review', 'games', 'progress'].includes(requested) ? requested : 'play');
+  document.body.dataset.ready = 'true';
 }
 startApp();

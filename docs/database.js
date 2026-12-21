@@ -143,8 +143,8 @@ const GameDatabase = (() => {
       details: description,
       month: monthKey(date),
       date,
-      event:tags.get('Event'),
-      eco:tags.get('ECO'),
+      event: tags.get('Event'),
+      eco: tags.get('ECO'),
       year: date?.match(/^\d{4}/)?.[0],
       search,
       result: tags.get('Result'),
@@ -155,25 +155,32 @@ const GameDatabase = (() => {
     };
   }
 
-  function matches(game,f){
-    for(const [field,filter] of [['white','whiteName'],['black','blackName'],['event','eventName']]){
-      if(f[filter]&&!normalize(game[field]||'').includes(normalize(f[filter])))return false;
+  function matches(game, f) {
+    for (const [field, filter] of [
+      ['white', 'whiteName'],
+      ['black', 'blackName'],
+      ['event', 'eventName'],
+    ]) {
+      if (f[filter] && !normalize(game[field] || '').includes(normalize(f[filter]))) return false;
     }
-    if(f.ecoCode&&!normalize(game.eco||'').startsWith(normalize(f.ecoCode)))return false;
-    if(f.dateFrom||f.dateTo){
-      const parts=/^(\d{4})(?:[.\/-](\d{2}))?(?:[.\/-](\d{2}))?/.exec(game.date||'');
-      if(!parts)return false;
-      const [,y,m,d]=parts;
-      const start=[y,m||'01',d||'01'].join('-'),end=[y,m||'12',d||'31'].join('-');
-      if(f.dateFrom&&end<f.dateFrom||f.dateTo&&start>f.dateTo)return false;
+    if (f.ecoCode && !normalize(game.eco || '').startsWith(normalize(f.ecoCode))) return false;
+    if (f.dateFrom || f.dateTo) {
+      const parts = /^(\d{4})(?:[.\/-](\d{2}))?(?:[.\/-](\d{2}))?/.exec(game.date || '');
+      if (!parts) return false;
+      const [, y, m, d] = parts;
+      const start = [y, m || '01', d || '01'].join('-'),
+        end = [y, m || '12', d || '31'].join('-');
+      if ((f.dateFrom && end < f.dateFrom) || (f.dateTo && start > f.dateTo)) return false;
     }
     return true;
   }
-  function lengthMatches(pgn,f){
-    try{
-      const moves=Math.ceil(Rules.mainline(pgn).words.length/2);
-      return (!f.minMoves||moves>=f.minMoves)&&(!f.maxMoves||moves<=f.maxMoves);
-    }catch{return false;}
+  function lengthMatches(pgn, f, moves) {
+    try {
+      moves ||= Math.ceil(Rules.mainline(pgn).words.length / 2);
+      return (!f.minMoves || moves >= f.minMoves) && (!f.maxMoves || moves <= f.maxMoves);
+    } catch {
+      return false;
+    }
   }
 
   function playerSide(game, player, source) {

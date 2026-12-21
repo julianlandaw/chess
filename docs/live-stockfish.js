@@ -43,6 +43,7 @@ class LiveStockfish {
     const fen = game.fen();
     if (this.position?.game === game && this.position.fen === fen) {
       showEvaluation(this.position.score);
+      drawBoardMarks();
       if ($('liveLines').childElementCount) this.setPlayable();
       return;
     }
@@ -67,14 +68,15 @@ class LiveStockfish {
     showEvaluation(null);
     $('liveStatus').textContent = 'Evaluating ' + Rules.color(position.turn) + ' to move…';
     this.engine ??= new StockfishController();
-    const count = Math.min(Number($('pvCount').value)||3, game.moves().length);
-    const depth=Number($('liveLimit').value),moveTime=Math.round(Number($('liveSeconds').value)*1000);
+    const count = Math.min(Number($('pvCount').value) || 3, game.moves().length);
+    const depth = Number($('liveLimit').value),
+      moveTime = Math.round(Number($('liveSeconds').value) * 1000);
     $('liveLines').style.setProperty('--line-count', count);
     this.engine
       .analyze(fen, depth || 100, count, 20, {
         startFen,
         moves: moves.map(Rules.uci),
-        infinite: !depth&&!moveTime,
+        infinite: !depth && !moveTime,
         moveTime,
         onUpdate: (lines, depth) => {
           if (position !== this.position) return;
@@ -88,11 +90,11 @@ class LiveStockfish {
           });
         },
       })
-      .then(result=>{
-        if(position!==this.position || position.lines)return;
-        const lines=result.lines.filter(line=>line.pv?.length);
-        if(!lines.length)throw Error('No lines at this limit');
-        this.showLines(Object.assign(position,{lines,depth:lines[0].depth}));
+      .then((result) => {
+        if (position !== this.position || position.lines) return;
+        const lines = result.lines.filter((line) => line.pv?.length);
+        if (!lines.length) throw Error('No lines at this limit');
+        this.showLines(Object.assign(position, { lines, depth: lines[0].depth }));
       })
       .catch((error) => {
         if (position !== this.position) return;

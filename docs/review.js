@@ -51,6 +51,7 @@ class Review {
     );
   }
   reset() {
+    if (this.draft && this.source) saveNote();
     this.source = null;
     this.report = null;
   }
@@ -61,21 +62,32 @@ class Review {
     this.busy = this.checking = false;
   }
   open(source, index) {
-    $('noteStatus').textContent='';
-    $('drawMode').setAttribute('aria-pressed','false');
-    $('drawMode').textContent='Draw';
+    $('noteStatus').textContent = '';
+    $('drawMode').setAttribute('aria-pressed', 'false');
+    $('drawMode').textContent = 'Draw';
     if (source !== this.source) {
       this.report = null;
       this.source = source;
-      const saved=Vault.find(source.id);
-      if(saved?.pgn===source.pgn&&saved.study)source.study=structuredClone(saved.study);
-      Vault.get('reports',source.id).then(cached=>{
-        if(this.source!==source||this.busy||this.report||cached?.pgn!==source.pgn||tab!=='review')return;
-        this.report=cached.report;
-        $('analysis-progress').textContent='Saved analysis · Depth '+cached.depth;
-        this.list();this.render();this.scrollToMove();
-      }).catch(Vault.warning);
-      this.positions = Rules.timeline(source.startFen, source.moves,!!source.boardEnd);
+      const saved = Vault.find(source.id);
+      if (saved?.pgn === source.pgn && saved.study) source.study = structuredClone(saved.study);
+      Vault.get('reports', source.id)
+        .then((cached) => {
+          if (
+            this.source !== source ||
+            this.busy ||
+            this.report ||
+            cached?.pgn !== source.pgn ||
+            tab !== 'review'
+          )
+            return;
+          this.report = cached.report;
+          $('analysis-progress').textContent = 'Saved analysis · Depth ' + cached.depth;
+          this.list();
+          this.render();
+          this.scrollToMove();
+        })
+        .catch(Vault.warning);
+      this.positions = Rules.timeline(source.startFen, source.moves, !!source.boardEnd);
       $('analysis-progress').textContent = '';
     }
     this.flip = source === session ? flipped : source.color === 'b';
@@ -95,7 +107,7 @@ class Review {
     if (this.checking) this.cancel();
     this.index = Math.max(0, Math.min(index, this.positions.length - 1));
     this.game = new Chess(this.positions[this.index].fen);
-    this.keys=this.positions.slice(0,this.index+1).map(p=>p.key);
+    this.keys = this.positions.slice(0, this.index + 1).map((p) => p.key);
     this.retry = retry;
     if (window.innerWidth <= 860 && $('board').getBoundingClientRect().top < 0)
       $('board-group').scrollIntoView({ block: 'start' });
@@ -125,12 +137,14 @@ class Review {
       if (id === this.generation) $('analysis-progress').textContent = message;
     };
     try {
-      const depth=Number($('gradeDepth').value)||8;
-      const moveTime=Math.round(Number($('gradeSeconds').value)*1000);
-      const result = await Analysis.review(this.source, engine, progress,{depth,moveTime});
+      const depth = Number($('gradeDepth').value) || 8;
+      const moveTime = Math.round(Number($('gradeSeconds').value) * 1000);
+      const result = await Analysis.review(this.source, engine, progress, { depth, moveTime });
       if (id !== this.generation) return;
       this.report = result;
-      Vault.put('reports',this.source.id,{pgn:this.source.pgn,report:result,depth,moveTime}).catch(Vault.warning);
+      Vault.put('reports', this.source.id, { pgn: this.source.pgn, report: result, depth, moveTime }).catch(
+        Vault.warning,
+      );
       Library.record(this.source, result);
       progress('Analysis complete · Accuracy by side');
       this.list();
@@ -172,7 +186,7 @@ class Review {
         }
       }
     } else this.feedback = '';
-    if(!this.game.move(input)) return;
+    if (!this.game.move(input)) return;
     this.keys.push(Rules.positionKey(this.game));
     this.hint = null;
     this.render(true);
@@ -181,8 +195,10 @@ class Review {
     const list = $('review-list');
     list.replaceChildren();
     const report = this.report;
-    let pair;
+    let pair,
+      path = '';
     this.source.moves.forEach((move, i) => {
+      path = (path + ' ' + Rules.uci(move)).trim();
       const fen = this.positions[i].fen;
       if (!pair || move.color === 'w') {
         pair = element('div', 'review-row');
@@ -193,7 +209,7 @@ class Review {
       const row = report?.rows[i];
       const btn = button('', () => this.select(i), 'review-move');
       const head = element('span', 'review-top');
-      head.append(element('strong', '', move.san));
+      head.append(element('strong', '', move.san + (this.source.study?.notes[path]?.mark || '')));
       btn.append(
         element('span', 'sr-only', Rules.number(fen, move.color) + ' ' + Rules.color(move.color) + ' '),
       );
@@ -279,7 +295,9 @@ class Review {
       : 'Final position';
     const score = this.report?.scores[this.index];
     const exploring = moves.length > 0;
-    this.boardEnd=exploring ? Rules.outcome(this.game,Rules.occurrences(this.keys)) : this.positions[this.index].end;
+    this.boardEnd = exploring
+      ? Rules.outcome(this.game, Rules.occurrences(this.keys))
+      : this.positions[this.index].end;
     const message =
       this.feedback && !exploring
         ? this.feedback

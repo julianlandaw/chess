@@ -4,6 +4,7 @@ function showLibrary(saved) {
   $('saved-games').hidden = !saved;
   $('libraryTools').hidden = !saved;
   $('onlineGames').hidden = saved;
+  if (tab === 'games') refreshLiveAnalysis();
 }
 
 function gameResult(item, saved) {
@@ -81,10 +82,10 @@ function storeScores(games) {
 // Each search owns its request, pagination and error state.
 class GameResults {
   constructor(search, runSearch) {
-    this.explore=search.explore;
-    this.cacheKey=search.source+'-'+(search.player||'').toLowerCase();
-    this.refresh=search.refresh;
-    this.cacheGeneration=cacheGeneration;
+    this.explore = search.explore;
+    this.cacheKey = search.source + '-' + (search.player || '').toLowerCase();
+    this.refresh = search.refresh;
+    this.cacheGeneration = cacheGeneration;
     const { source, label, player, archive, issue, filters } = search;
     this.source = source;
     this.player = player;
@@ -108,13 +109,14 @@ class GameResults {
     this.month.hidden = true;
     this.heading.append(this.month);
     this.months = search.months;
-    this.yearsOnly=!!search.yearsOnly;
-    if(this.yearsOnly)this.month.options[0].text='All years';
+    this.yearsOnly = !!search.yearsOnly;
+    this.search = search;
+    if (this.yearsOnly) this.month.options[0].text = 'All years';
     this.updateMonths();
     this.month.value = search.month || '';
     this.month.onchange = () => {
       search.month = this.month.value;
-      search.yearsOnly=this.yearsOnly;
+      search.yearsOnly = this.yearsOnly;
       this.page = 0;
       if (this.fullScan) return runSearch(search);
       if (!this.loading && this.needsMonth()) return this.load();
@@ -127,6 +129,7 @@ class GameResults {
     this.progress = element('div', 'archive-progress');
     this.progressText = element('span', '');
     this.control = button('Stop loading', () => {
+      if (this.source === 'twic' && !this.loading) return runSearch(search);
       if (!this.loading) return this.load();
       this.stopped = true;
       this.controller.abort();
@@ -158,7 +161,7 @@ class GameResults {
 
   // Some historical collections record every date as YYYY.??.??.
   useYears() {
-    this.yearsOnly = true;
+    this.yearsOnly = this.search.yearsOnly = true;
     this.month.setAttribute('aria-label', 'Historical game year');
     this.month.options[0].text = 'All years';
     this.updateMonths(this.games.map((game) => game.year));
@@ -168,56 +171,73 @@ class GameResults {
     return this.remaining?.length && (!this.month.value || this.remaining.includes(this.month.value));
   }
 
-  async cached(key,load) {
-    const id=this.cacheKey+'/'+key;
-    const saved=!this.refresh&&await Vault.get('cache',id).catch(()=>null);
-    if(saved&&Date.now()-saved.time<86400000){this.reused=true;return saved.data;}
-    const data=await load();
-    if(this.cacheGeneration===cacheGeneration)await Vault.put('cache',id,{time:Date.now(),data}).catch(cacheError);
+  async cached(key, load) {
+    const id = this.cacheKey + '/' + key;
+    const saved = !this.refresh && (await Vault.get('cache', id).catch(() => null));
+    if (saved && Date.now() - saved.time < 86400000) {
+      this.reused = true;
+      return saved.data;
+    }
+    const data = await load();
+    if (this.cacheGeneration === cacheGeneration)
+      await Vault.put('cache', id, { time: Date.now(), data }).catch(cacheError);
     return data;
   }
-  async loadLichess(signal,activity){
-    const key=this.cacheKey+'/history';
-    if(!this.until&&!this.refresh){
-      const manifest=await Vault.get('cache',key).catch(()=>null);
-      if(manifest&&Date.now()-manifest.time<86400000){
+  async loadLichess(signal, activity) {
+    const key = this.cacheKey + '/history';
+    if (!this.until && !this.refresh) {
+      const manifest = await Vault.get('cache', key).catch(() => null);
+      if (manifest && Date.now() - manifest.time < 86400000) {
         activity(false);
-        this.reused=true;
-        for(const id of manifest.parts){
+        this.reused = true;
+        for (const part of manifest.parts) {
           signal.throwIfAborted();
-          const batch=await Vault.get('cache',id);
-          if(!batch)throw Error('Saved download unavailable. Refresh this search.');
+          const batch = part instanceof Blob ? JSON.parse(await part.text()) : await Vault.get('cache', part);
+          if (!batch) throw Error('Saved download unavailable. Refresh this search.');
           await this.addOnline(batch);
           this.render();
         }
         return;
       }
     }
-    this.parts??=[];
-    this.runId??=GameSession.newId();
-    await GameDatabase.lichess(this.player,signal,async(games,cursor)=>{
-      activity(false);
-      const id=key+'/'+this.runId+'/'+this.parts.length;
-      // Cache the unfiltered PGNs before addOnline replaces them with Blob slices.
-      if(!this.noCache && this.cacheGeneration===cacheGeneration)
-        await Vault.put('cache',id,games).catch(()=>{this.noCache=true;cacheError();});
-      await this.addOnline(games);
-      this.parts.push(id);
-      this.until=cursor;
-      this.render();
-    },this.until,activity);
+    this.parts ??= [];
+    await GameDatabase.lichess(
+      this.player,
+      signal,
+      async (games, cursor) => {
+        activity(false);
+        // Stage the unfiltered records before addOnline replaces PGNs with Blob
+        // slices. Only publish a complete download, in one IndexedDB transaction.
+        const part =
+          Vault.available && this.cacheGeneration === cacheGeneration
+            ? new Blob([JSON.stringify(games)])
+            : null;
+        await this.addOnline(games);
+        if (part) this.parts.push(part);
+        this.until = cursor;
+        this.render();
+      },
+      this.until,
+      activity,
+    );
     signal.throwIfAborted();
-    if(!this.noCache&&this.cacheGeneration===cacheGeneration){
-      const old=await Vault.get('cache',key).catch(()=>null);
-      await Vault.put('cache',key,{time:Date.now(),parts:this.parts}).then(()=>{
-        for(const id of old?.parts||[])Vault.remove('cache',id).catch(cacheError);
-      }).catch(cacheError);
+    if (Vault.available && this.cacheGeneration === cacheGeneration) {
+      const old = await Vault.get('cache', key).catch(() => null);
+      signal.throwIfAborted();
+      if (this.cacheGeneration !== cacheGeneration) return;
+      await Vault.put('cache', key, { time: Date.now(), parts: this.parts })
+        .then(() => {
+          for (const id of old?.parts || [])
+            if (typeof id === 'string') Vault.remove('cache', id).catch(cacheError);
+        })
+        .catch(cacheError);
     }
+    this.parts = [];
   }
 
   async loadChesscom(signal, activity) {
     if (!this.remaining) {
-      this.remaining = await this.cached('months',()=>GameDatabase.months(this.player, signal));
+      this.remaining = await this.cached('months', () => GameDatabase.months(this.player, signal));
       this.updateMonths(this.remaining);
     }
     // Fetch serially. A selected month can jump the queue. Returning to all
@@ -226,7 +246,7 @@ class GameResults {
       const month = this.month.value || this.remaining[0];
       this.render();
       activity();
-      const games = await this.cached(month,()=>GameDatabase.chesscom(this.player, month, signal));
+      const games = await this.cached(month, () => GameDatabase.chesscom(this.player, month, signal));
       activity(false);
       const reorder = this.games.at(-1)?.month < month;
       await this.addOnline(games);
@@ -245,8 +265,12 @@ class GameResults {
     this.checked += games.length;
     const candidates = games.filter((game) => {
       game.side = GameDatabase.playerSide(game, this.player, this.source);
-      return PositionSearch.accepts(game, this.filters)&&GameDatabase.matches(game,this.filters)&&
-        (!(this.filters.minMoves||this.filters.maxMoves)||GameDatabase.lengthMatches(game.pgn,this.filters));
+      return (
+        PositionSearch.accepts(game, this.filters) &&
+        GameDatabase.matches(game, this.filters) &&
+        (!(this.filters.minMoves || this.filters.maxMoves) ||
+          GameDatabase.lengthMatches(game.pgn, this.filters))
+      );
     });
     if (!candidates.length) return;
     this.worker ??= new Worker('search-worker.js');
@@ -358,7 +382,7 @@ class GameResults {
 
   showStats(stats) {
     const partial = (this.loading || !!this.error || this.stopped) && !this.extraKeys;
-    renderGameStats(this.summary, stats, partial, this.moveTable, this.filters.position,this.explore);
+    renderGameStats(this.summary, stats, partial, this.moveTable, this.filters.position, this.explore);
   }
 
   async load(olderFrom = 0) {
@@ -383,7 +407,7 @@ class GameResults {
       )
         throw Error('Choose a player to filter by color, or select Either color.');
       if (this.source === 'lichess') {
-        await this.loadLichess(signal,activity);
+        await this.loadLichess(signal, activity);
       } else if (this.source === 'chesscom') {
         await this.loadChesscom(signal, activity);
       } else if (this.source === 'twic') {
@@ -398,11 +422,15 @@ class GameResults {
           return;
         }
         const results = await this.archive.search(this.player, this.issue, signal);
-        this.games=[];
-        for(const game of results.games){
+        this.games = [];
+        for (const game of results.games) {
           signal.throwIfAborted();
-          if(!PositionSearch.accepts(game,this.filters)||!GameDatabase.matches(game,this.filters))continue;
-          if((this.filters.minMoves||this.filters.maxMoves)&&!GameDatabase.lengthMatches(await game.readPgn(),this.filters)) continue;
+          if (!PositionSearch.accepts(game, this.filters) || !GameDatabase.matches(game, this.filters))
+            continue;
+          if (this.filters.minMoves || this.filters.maxMoves) {
+            const pgn = game.moveCount ? null : await game.readPgn();
+            if (!GameDatabase.lengthMatches(pgn, this.filters, game.moveCount)) continue;
+          }
           this.games.push(game);
         }
         this.updateMonths(this.games.map((game) => game.month));
@@ -424,7 +452,7 @@ class GameResults {
             }),
           );
       } else {
-        const games = await this.cached('collection',()=>GameDatabase.historical(this.player, signal));
+        const games = await this.cached('collection', () => GameDatabase.historical(this.player, signal));
         clearTimeout(timer);
         await this.addOnline(games);
         if (!this.months.size) this.useYears();
@@ -466,6 +494,14 @@ class GameResults {
   }
 
   showProgress() {
+    if (this.source === 'twic') {
+      this.progress.hidden = !(this.loading || this.stopped);
+      this.progressText.textContent = this.loading
+        ? 'Searching TWIC…'
+        : 'Search stopped. Results are incomplete.';
+      this.control.textContent = this.loading ? 'Stop search' : 'Restart search';
+      return;
+    }
     this.progress.hidden = !this.account || !(this.loading || this.stopped || this.error);
     if (this.progress.hidden) return;
     this.control.textContent = this.loading ? 'Stop loading' : 'Resume loading';
@@ -497,8 +533,9 @@ class GameResults {
     if (olderFrom && count > olderFrom) this.page = Math.floor(olderFrom / perPage);
     const first = this.page * perPage;
     const last = Math.min(first + perPage, count);
-    this.status.textContent = this.statusText(first, last, count)+(this.reused?' · Cached':'');
-    if(this.section.isConnected)$('exportResults').disabled=this.loading||this.stopped||!!this.error||!count;
+    this.status.textContent = this.statusText(first, last, count) + (this.reused ? ' · Cached' : '');
+    if (this.section.isConnected)
+      $('exportResults').disabled = this.loading || this.stopped || !!this.error || !count;
     if (this.error && this.account) {
       const link = element('a', '', 'Open player archive');
       link.href =
@@ -583,9 +620,15 @@ function bindFilters() {
   return () => {
     feedback.textContent = '';
     try {
-      const extra=Object.fromEntries(['dateFrom','dateTo','whiteName','blackName','ecoCode','eventName','minMoves','maxMoves'].map(id=>[id,$(id).value.trim()]));
-      if(extra.dateFrom&&extra.dateTo&&extra.dateFrom>extra.dateTo)throw Error('From must precede Through.');
-      if(extra.minMoves&&extra.maxMoves&&Number(extra.minMoves)>Number(extra.maxMoves))throw Error('Minimum moves exceeds maximum.');
+      const extra = Object.fromEntries(
+        ['dateFrom', 'dateTo', 'whiteName', 'blackName', 'ecoCode', 'eventName', 'minMoves', 'maxMoves'].map(
+          (id) => [id, $(id).value.trim()],
+        ),
+      );
+      if (extra.dateFrom && extra.dateTo && extra.dateFrom > extra.dateTo)
+        throw Error('From must precede Through.');
+      if (extra.minMoves && extra.maxMoves && Number(extra.minMoves) > Number(extra.maxMoves))
+        throw Error('Minimum moves exceeds maximum.');
       return {
         ...extra,
         position: fen.value.trim() ? PositionSearch.parse(fen.value) : '',
@@ -602,7 +645,7 @@ function bindFilters() {
 }
 
 // Keep the submitted board visible even when the form has since been edited.
-function showFilters({ position, side, result, white, black,...extra }) {
+function showFilters({ position, side, result, white, black, ...extra }) {
   const summary = $('searchSummary');
   summary.replaceChildren();
   const labels = element('div', '');
@@ -613,7 +656,8 @@ function showFilters({ position, side, result, white, black,...extra }) {
   }
   if (side) labels.append(element('div', '', 'Player as ' + Rules.color(side)));
   if (result) labels.append(element('div', '', Rules.label({ result })));
-  for(const [id,value] of Object.entries(extra))if(value) labels.append(element('div','',$(id).labels[0].textContent+' · '+value));
+  for (const [id, value] of Object.entries(extra))
+    if (value) labels.append(element('div', '', $(id).labels[0].textContent + ' · ' + value));
   for (const [color, { min, max }] of [
     ['White', white],
     ['Black', black],
@@ -636,47 +680,60 @@ function bindGameSearch() {
   const twic = bindTwic();
   const readFilters = bindFilters();
   let results, currentSearch;
-  let refresh=false;
-  bindSearchTools(()=>results,()=>{refresh=true;$('searchGames').click();refresh=false;},updateSource);
+  let refresh = false;
+  bindSearchTools(
+    () => results,
+    () => {
+      refresh = true;
+      $('searchGames').click();
+      refresh = false;
+    },
+    updateSource,
+  );
   for (const name of GameDatabase.collections) $('collections').append(new Option(name, name));
 
-  function explorer(search){
-    const {trail,index}=search;
-    const controls=$('explorer');
-    function jump(i){
-      search.index=i;
-      search.filters={...search.filters,position:trail[i].position};
-      $('positionFen').value=trail[i].fen;
-      $('positionFen').dispatchEvent(new Event('input',{bubbles:true}));
+  function explorer(search) {
+    const { trail, index } = search;
+    const controls = $('explorer');
+    function jump(i) {
+      search.index = i;
+      search.filters = { ...search.filters, position: trail[i].position };
+      $('positionFen').value = trail[i].fen;
+      $('positionFen').dispatchEvent(new Event('input', { bubbles: true }));
       runSearch(search);
-      $('searchSummary').scrollIntoView({block:'nearest'});
+      $('searchSummary').scrollIntoView({ block: 'nearest' });
     }
-    function nav(label,i){
-      const btn=button(label,()=>jump(i));
-      btn.disabled=i<0||i>=trail.length||index===i;
-      if(i===index)btn.setAttribute('aria-current','step');
+    function nav(label, i) {
+      const btn = button(label, () => jump(i));
+      btn.disabled = i < 0 || i >= trail.length || index === i;
+      if (i === index) btn.setAttribute('aria-current', 'step');
       return btn;
     }
-    controls.replaceChildren(nav('← Back',index-1),nav('Forward →',index+1),
-      ...trail.map((p,i)=>nav(p.label,i)),element('small','','Select a next move below to explore it.'));
-    search.explore=san=>{
-      const game=new Chess(trail[index].fen || Rules.start);
-      const label=Rules.number(game.fen(),game.turn())+san;
-      if(!game.move(san))return;
-      trail.splice(index+1,Infinity,{fen:game.fen(),position:PositionSearch.key(game),label});
-      jump(index+1);
+    controls.replaceChildren(
+      nav('← Back', index - 1),
+      nav('Forward →', index + 1),
+      ...trail.map((p, i) => nav(p.label, i)),
+      element('small', '', 'Select a next move below to explore it.'),
+    );
+    search.explore = (san) => {
+      const game = new Chess(trail[index].fen || Rules.start);
+      const label = Rules.number(game.fen(), game.turn()) + san;
+      if (!game.move(san)) return;
+      trail.splice(index + 1, Infinity, { fen: game.fen(), position: PositionSearch.key(game), label });
+      jump(index + 1);
     };
   }
   function runSearch(search) {
     $('stopExport').click();
-    $('exportStatus').textContent='';
+    $('exportStatus').textContent = '';
     results?.controller.abort();
     $('searchResults').replaceChildren();
     showFilters(search.filters);
     explorer(search);
     currentSearch = search;
     results = new GameResults(search, runSearch);
-    search.refresh=false;
+    refreshLiveAnalysis();
+    search.refresh = false;
     results.load();
   }
 
@@ -689,6 +746,7 @@ function bindGameSearch() {
     const active = $('gameSearch').querySelector('.database-choice[open]');
     $('searchGames').disabled = !active;
     if (results && results.source !== active?.dataset.source) {
+      $('stopExport').click();
       results.controller.abort();
       results = currentSearch = null;
       $('searchResults').replaceChildren();
@@ -710,7 +768,13 @@ function bindGameSearch() {
     if (!filters) return;
     const source = panel.dataset.source;
     const input = $(source + 'Name');
-    const search = { source, label: panel.querySelector('summary').textContent, filters, months: new Set(), refresh };
+    const search = {
+      source,
+      label: panel.querySelector('summary').textContent,
+      filters,
+      months: new Set(),
+      refresh,
+    };
     if (source === 'twic') {
       if (!twic.archive) {
         $('twicFile').focus();
@@ -738,8 +802,14 @@ function bindGameSearch() {
     $('gameFilter').value = '';
     $('toggleLibrary').hidden = false;
     showLibrary(false);
-    search.index=0;
-    search.trail=[{label:'Start',position:filters.position,fen:filters.position?PositionSearch.readBoard($('positionFen').value).fen():''}];
+    search.index = 0;
+    search.trail = [
+      {
+        label: 'Start',
+        position: filters.position,
+        fen: filters.position ? PositionSearch.readBoard($('positionFen').value).fen() : '',
+      },
+    ];
     runSearch(search);
     if (window.innerWidth <= 860 || $('gameBrowser').getBoundingClientRect().top < 0)
       $('gameBrowser').scrollIntoView({ block: 'start' });
@@ -756,98 +826,130 @@ function bindGameSearch() {
   };
 }
 
-let cacheGeneration=0;
-function cacheError(){$('queryStatus').textContent='Downloads could not be cached on this device.';}
-function bindSearchTools(current,refresh,updateSource){
-  const menu=$('savedSearch'),status=$('queryStatus');
-  function list(){
-    const entries=Library.list('searches');
-    menu.replaceChildren(...entries.map((entry,i)=>new Option(entry.title,i)));
-    $('forgetSearch').disabled=$('reuseSearch').disabled=!entries.length;
+let cacheGeneration = 0;
+function cacheError() {
+  $('queryStatus').textContent = 'Downloads could not be cached on this device.';
+}
+function bindSearchTools(current, refresh, updateSource) {
+  const menu = $('savedSearch'),
+    status = $('queryStatus');
+  function list() {
+    const entries = Library.list('searches');
+    menu.replaceChildren(...entries.map((entry, i) => new Option(entry.title, i)));
+    $('forgetSearch').disabled = $('reuseSearch').disabled = !entries.length;
   }
   list();
-  $('rememberSearch').onclick=()=>{
-    const source=document.querySelector('.database-choice[open]')?.dataset.source;
-    if(!source){status.textContent='Open a database first.';return;}
-    const title=$('queryName').value.trim()||$(source+'Name').value.trim()||source;
-    const fields=[...$('gameFilters').querySelectorAll('input,select'),$(source+'Name')];
-    if(source==='twic')fields.push($('twicIssue'));
-    const values=Object.fromEntries(fields.map(el=>[el.id,el.value]));
-    const entries=Library.list('searches').filter(e=>e.title!==title);
-    Library.write('searches',[{title,source,values},...entries]);
-    list();status.textContent='Saved '+title+'.';
-  };
-  $('reuseSearch').onclick=()=>{
-    const entry=Library.list('searches')[Number(menu.value)];if(!entry)return;
-    const panel=[...document.querySelectorAll('.database-choice')].find(p=>p.dataset.source===entry.source);
-    if(!panel)return;
-    panel.open=true;updateSource(panel);
-    for(const el of $('gameSearch').querySelectorAll('input:not([type=file]),select'))if(Object.hasOwn(entry.values,el.id)){
-      el.value=entry.values[el.id];el.dispatchEvent(new Event('input',{bubbles:true}));
+  $('rememberSearch').onclick = () => {
+    const source = document.querySelector('.database-choice[open]')?.dataset.source;
+    if (!source) {
+      status.textContent = 'Open a database first.';
+      return;
     }
-    $('queryName').value=entry.title;
-    $('gameFilters').open=true;
-    const missing=entry.source==='twic'&&$('twicIssue').options.length<2;
-    status.textContent=missing?'Open the TWIC file and load the filters again.':'Filters loaded. Choose Search games.';
+    const title = $('queryName').value.trim() || $(source + 'Name').value.trim() || source;
+    const fields = [...$('gameFilters').querySelectorAll('input,select'), $(source + 'Name')];
+    if (source === 'twic') fields.push($('twicIssue'));
+    const values = Object.fromEntries(fields.map((el) => [el.id, el.value]));
+    const entries = Library.list('searches').filter((e) => e.title !== title);
+    Library.write('searches', [{ title, source, values }, ...entries]);
+    list();
+    status.textContent = 'Saved ' + title + '.';
   };
-  $('forgetSearch').onclick=()=>{
-    Library.write('searches',Library.list('searches').filter((_,i)=>i!==Number(menu.value)));list();status.textContent='Removed.';
+  $('reuseSearch').onclick = () => {
+    const entry = Library.list('searches')[Number(menu.value)];
+    if (!entry) return;
+    const panel = [...document.querySelectorAll('.database-choice')].find(
+      (p) => p.dataset.source === entry.source,
+    );
+    if (!panel) return;
+    panel.open = true;
+    updateSource(panel);
+    for (const el of $('gameSearch').querySelectorAll('input:not([type=file]),select'))
+      if (Object.hasOwn(entry.values, el.id)) {
+        el.value = entry.values[el.id];
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    $('queryName').value = entry.title;
+    $('gameFilters').open = true;
+    const missing = entry.source === 'twic' && $('twicIssue').options.length < 2;
+    status.textContent = missing
+      ? 'Open the TWIC file and load the filters again.'
+      : 'Filters loaded. Choose Search games.';
   };
-  $('refreshSearch').onclick=refresh;
-  $('clearCache').onclick=async()=>{
+  $('forgetSearch').onclick = () => {
+    Library.write(
+      'searches',
+      Library.list('searches').filter((_, i) => i !== Number(menu.value)),
+    );
+    list();
+    status.textContent = 'Removed.';
+  };
+  $('refreshSearch').onclick = refresh;
+  $('clearCache').onclick = async () => {
     cacheGeneration++;
-    try{await Vault.clear('cache');status.textContent='Cached downloads cleared.';}catch{cacheError();}
+    try {
+      await Vault.clear('cache');
+      status.textContent = 'Cached downloads cleared.';
+    } catch {
+      cacheError();
+    }
   };
   let exporting;
-  $('stopExport').onclick=()=>exporting?.abort();
-  $('exportResults').onclick=async()=>{
-    const result=current();if(!result||exporting)return;
-    exporting=new AbortController();
-    const {signal}=exporting;
-    const output=$('exportStatus');
-    $('stopExport').hidden=false;
-    $('exportResults').disabled=true;
+  $('stopExport').onclick = () => exporting?.abort();
+  $('exportResults').onclick = async () => {
+    const result = current();
+    if (!result || exporting) return;
+    exporting = new AbortController();
+    const { signal } = exporting;
+    const output = $('exportStatus');
+    $('stopExport').hidden = false;
+    $('exportResults').disabled = true;
     let stream;
-    try{
-      const {matches}=result.filtered();
-      const keys=result.extraKeys||[];
-      const total=matches.length+keys.length;
-      const name='quiet-knight-'+result.source+'.pgn';
-      if(total>5000&&window.showSaveFilePicker){
-        const handle=await window.showSaveFilePicker({suggestedName:name});
-        stream=await handle.createWritable();
+    try {
+      const { matches } = result.filtered();
+      const keys = result.extraKeys || [];
+      const total = matches.length + keys.length;
+      const name = 'quiet-knight-' + result.source + '.pgn';
+      if (total > 5000 && window.showSaveFilePicker) {
+        const handle = await window.showSaveFilePicker({ suggestedName: name });
+        stream = await handle.createWritable();
       }
-      let count=0;
-      const chunks=[];
-      async function flush(items){
-        const group=[];
-        for(const item of items){
+      let count = 0;
+      const chunks = [];
+      async function flush(items) {
+        const group = [];
+        for (const item of items) {
           signal.throwIfAborted();
-          group.push((item.readPgn?await item.readPgn():item.pgn)+'\n\n');count++;
+          group.push((item.readPgn ? await item.readPgn() : item.pgn) + '\n\n');
+          count++;
         }
-        const chunk=new Blob(group);
-        if(stream)await stream.write(chunk);else chunks.push(chunk);
-        output.textContent=count.toLocaleString()+' of '+total.toLocaleString();
-        await new Promise(r=>setTimeout(r,0));
+        const chunk = new Blob(group);
+        if (stream) await stream.write(chunk);
+        else chunks.push(chunk);
+        output.textContent = count.toLocaleString() + ' of ' + total.toLocaleString();
+        await new Promise((r) => setTimeout(r, 0));
       }
-      for(let i=0;i<matches.length;i+=500)await flush(matches.slice(i,i+500));
-      for(let i=0;i<keys.length;i+=500){
-        const rows=await result.archive.rowsForKeys(keys.subarray(i,i+500),signal);
-        await flush(rows.map(row=>result.archive.entry(row)));
+      for (let i = 0; i < matches.length; i += 500) await flush(matches.slice(i, i + 500));
+      for (let i = 0; i < keys.length; i += 500) {
+        const rows = await result.archive.rowsForKeys(keys.subarray(i, i + 500), signal);
+        await flush(rows.map((row) => result.archive.entry(row)));
       }
       signal.throwIfAborted();
-      if(stream)await stream.close();
-      else{
-        const link=element('a','');link.href=URL.createObjectURL(new Blob(chunks,{type:'application/x-chess-pgn'}));
-        link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      if (stream) await stream.close();
+      else {
+        const link = element('a', '');
+        link.href = URL.createObjectURL(new Blob(chunks, { type: 'application/x-chess-pgn' }));
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
       }
-      output.textContent=count.toLocaleString()+' games exported.';
-    }catch(e){
-      if(stream)await stream.abort().catch(()=>{});
-      if(result===current())output.textContent=e.name==='AbortError'?'Export canceled.':e.message;
-    }finally{
-      exporting=null;$('stopExport').hidden=true;
-      if(result===current())$('exportResults').disabled=false;
+      output.textContent = count.toLocaleString() + ' games exported.';
+    } catch (e) {
+      if (stream) await stream.abort().catch(() => {});
+      if (result === current()) output.textContent = e.name === 'AbortError' ? 'Export canceled.' : e.message;
+    } finally {
+      exporting = null;
+      $('stopExport').hidden = true;
+      if (result === current()) $('exportResults').disabled = false;
     }
   };
 }

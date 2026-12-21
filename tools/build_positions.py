@@ -32,7 +32,7 @@ def build(db, folder):
     for base, checksums in batches.items():
         target = folder / f'{base}.idx'
         stamp = target.with_suffix('.stamp')
-        version = str(zlib.crc32(str(checksums).encode()))
+        version = 'lengths-1-' + str(zlib.crc32(str(checksums).encode()))
         if (target.exists() and stamp.exists() and stamp.read_text() == version
                 and target.stat().st_mtime >= exe.stat().st_mtime):
             continue

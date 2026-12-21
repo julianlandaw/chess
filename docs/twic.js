@@ -122,10 +122,16 @@ class TwicArchive {
   }
 
   accepts(row, filters) {
-    return PositionSearch.accepts(
-      { result: row[6], whiteElo: row[8], blackElo: row[9], side: row[10] },
-      filters,
-    ) && GameDatabase.matches({white:row[1],black:row[2],event:row[3],date:row[4],eco:row[7]}, filters);
+    return (
+      PositionSearch.accepts(
+        { result: row[6], whiteElo: row[8], blackElo: row[9], side: row[10] },
+        filters,
+      ) &&
+      GameDatabase.matches(
+        { white: row[1], black: row[2], event: row[3], date: row[4], eco: row[7] },
+        filters,
+      )
+    );
   }
 
   // Each group stores 65,536 bucket offsets, 8-byte postings in game ID order
@@ -195,7 +201,7 @@ class TwicArchive {
     return rows;
   }
 
-  entry([key, white, black, event, date, round, result, eco, whiteElo, blackElo, side, nextMove]) {
+  entry([key, white, black, event, date, round, result, eco, whiteElo, blackElo, side, nextMove, moveCount]) {
     const issue = Math.floor(key / this.index.stride);
     const number = key % this.index.stride;
     const name = white + ' vs ' + black;
@@ -205,11 +211,16 @@ class TwicArchive {
     return {
       id: 'twic-' + issue + '-' + (number + 1),
       key,
-      white,black,event,date,eco,
+      white,
+      black,
+      event,
+      date,
+      eco,
       whiteElo,
       blackElo,
       side,
       nextMove,
+      moveCount,
       name,
       result,
       month: GameDatabase.monthKey(date),

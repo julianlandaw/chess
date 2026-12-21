@@ -120,7 +120,12 @@
             depth,
           });
           // Stockfish can print a mix of new and previous depths mid-iteration.
-          if (!job.stopping && job.context.onUpdate && rank === job.multiPV && depth > (job.reportedDepth || 0)) {
+          if (
+            !job.stopping &&
+            job.context.onUpdate &&
+            rank === job.multiPV &&
+            depth > (job.reportedDepth || 0)
+          ) {
             const lines = Array.from({ length: rank }, (_, i) => job.lines.get(i + 1));
             if (lines.every((l) => l?.depth === depth)) {
               job.reportedDepth = depth;
@@ -160,7 +165,10 @@
         return;
       }
       this.worker.postMessage('go depth ' + this.active.depth + (moveTime ? ' movetime ' + moveTime : ''));
-      this.active.timer = setTimeout(() => this.restart('Stockfish search timed out'), (moveTime || 0) + (this.active.depth>15?180000:30000));
+      this.active.timer = setTimeout(
+        () => this.restart('Stockfish search timed out'),
+        (moveTime || 0) + (this.active.depth > 15 ? 180000 : 30000),
+      );
     }
   };
 })();
