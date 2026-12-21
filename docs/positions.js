@@ -2,10 +2,10 @@
 // the side to move has a legal capture there.
 const PositionSearch = (() => {
   const key = Rules.positionKey;
-  function readBoard(text) {
+  function readBoard(text,variant=false) {
     let fen = text.trim();
     if (fen.split(/\s+/).length === 4) fen += ' 0 1';
-    return Rules.position(fen);
+    return Rules.position(fen,variant);
   }
   function parse(text) {
     return key(readBoard(text));
@@ -20,7 +20,7 @@ const PositionSearch = (() => {
     add(side === 'w' ? 0 : 1);
     add([...rights].reduce((mask, r) => (r === '-' ? mask : mask | (1 << 'KQkq'.indexOf(r))), 0));
     add(ep === '-' ? 64 : (ep[1] - 1) * 8 + ep.charCodeAt(0) - 97);
-    const board = new Chess(target + ' 0 1');
+    const board = Rules.board(target + ' 0 1');
     for (const piece of board.board().reverse().flat()) {
       add(piece ? 'pnbrqk'.indexOf(piece.type) + (piece.color === 'b' ? 6 : 0) : 12);
     }
@@ -34,7 +34,7 @@ const PositionSearch = (() => {
   // Build the legal SAN names once for the selected board, including checks,
   // castling, promotions and disambiguation between identical pieces.
   function moveTable(target) {
-    const board = target ? new Chess(target + ' 0 1') : new Chess();
+    const board = target ? Rules.board(target + ' 0 1') : new Chess();
     const names = new Map(),
       codes = new Map();
     const square = (s) => (s[1] - 1) * 8 + s.charCodeAt(0) - 97;
@@ -58,7 +58,7 @@ const PositionSearch = (() => {
     const [layout, turn] = target.split(' ');
     const pieces = (fen) => fen.split(' ')[0].replace(/[0-9/]/g, '').length;
     let capturesLeft = pieces(start) - pieces(layout);
-    const wanted = new Chess(target + ' 0 1');
+    const wanted = Rules.board(target + ' 0 1');
     for (let i = 0; i < moves.length; i++) {
       const move = board.move(moves[i]);
       if (!move) return -1;

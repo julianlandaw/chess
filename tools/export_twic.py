@@ -20,6 +20,8 @@ from build_positions import GROUP, build as build_positions
 FIELDS = 'id, white, black, event, played, round, result, eco'
 WHITE_ELO = re.compile(rb'\[WhiteElo "(\d{1,4})"\]')
 BLACK_ELO = re.compile(rb'\[BlackElo "(\d{1,4})"\]')
+CHESS960 = re.compile(rb'\[Variant "(?:chess[ -]*960|fischer[ -]*random(?:[ -]*chess)?)"\]', re.I)
+SETUP = re.compile(rb'\[FEN "([^"]+)"\]')
 
 
 def write_page(output, items):
@@ -62,7 +64,7 @@ def read_openings(db, indexes):
 def export(db, output, position_folder):
     # Each score block is independently compressed. A browser reads one block
     # with File.slice() when the user reviews, saves or downloads a game.
-    weeks, ratings = {}, {}
+    weeks, ratings, chess960 = {}, {}, {}
     indexes = build_positions(db, position_folder)
     openings, sizes = read_openings(db, indexes)
 
@@ -84,7 +86,11 @@ def export(db, output, position_folder):
                 raise ValueError(f'Missing score block for issue {number}')
             positions.append(output.tell())
             output.write(packed)
-            for pgn in gzip.decompress(packed).split(b'\0'):
+            for offset, pgn in enumerate(gzip.decompress(packed).split(b'\0')):
+                # These scores are excluded from the standard position postings.
+                if b'[Variant ' in pgn and CHESS960.search(pgn):
+                    fen = SETUP.search(pgn)
+                    chess960[first + offset] = fen[1].decode('ascii') if fen else ''
                 for pattern in (WHITE_ELO, BLACK_ELO):
                     match = pattern.search(pgn)
                     ratings[number].append(int(match[1]) if match else 0)
@@ -137,7 +143,7 @@ def export(db, output, position_folder):
                 remaining -= len(block)
     # Last 12 bytes identify this format and locate its small top-level index.
     _, size = write_page(output, dict(weeks=weeks, players=players, buckets=buckets, positions=positions,
-                                      nextMoves=next_moves, stride=STRIDE, block=BLOCK))
+                                      chess960=chess960, nextMoves=next_moves, stride=STRIDE, block=BLOCK))
     output.write(struct.pack('<I8s', size, b'QKTWIC01'))
     print(f'{players:,} player records. {output.tell():,} bytes.', flush=True)
 

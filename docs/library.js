@@ -100,7 +100,7 @@ function renderGames(limit = 40) {
         element(
           'span',
           '',
-          label + ' · ' + saved.plies + ' half-moves' + (saved.parentId ? ' · Branch' : ''),
+          (saved.chess960?'Chess960 · ':'')+label + ' · ' + saved.plies + ' half-moves' + (saved.parentId ? ' · Branch' : ''),
         ),
         folder,
         actions,
@@ -141,10 +141,12 @@ function renderGames(limit = 40) {
 }
 function renderProgress() {
   const log = $('progressBody');
-  const stats = Library.list('stats').filter((s) => !s.imported);
-  const drills = Library.list('drills').filter((d) => !d.imported);
+  const variant=$('progressVariant').value==='chess960';
+  const records=key=>Library.list(key).filter(item=>!!item.chess960===variant);
+  const stats = records('stats').filter((s) => !s.imported);
+  const drills = records('drills').filter((d) => !d.imported);
   const due = drills.filter((d) => d.due <= Date.now()).length;
-  const games = Library.list('games').filter((g) => g.end && g.mode === 'computer' && !g.imported);
+  const games = records('games').filter((g) => g.end && g.mode === 'computer' && !g.imported);
   const wins = games.filter((g) => g.end.result === Rules.win(g.color)).length;
   const draws = games.filter((g) => g.end.result === Rules.draw).length;
   log.replaceChildren();
@@ -158,6 +160,7 @@ function renderProgress() {
       metric(set.filter((item) => practice.solved.has(item.id)).length + '/' + set.length, label),
     );
   }
+  counters.hidden=variant;
   log.append(
     counters,
     element('h3', '', 'Computer games'),
@@ -220,7 +223,7 @@ function renderProgress() {
     ),
   );
   $('practiceMistakes').disabled = !drills.length;
-  const training = Object.entries(Library.read('training', {}));
+  const training = Object.entries(Library.read('training', {})).filter(([name])=>name.startsWith('Chess960 · ')===variant);
   if (training.length) {
     log.append(
       element('h3', '', 'First move accuracy'),
@@ -240,9 +243,9 @@ function renderProgress() {
     element(
       'p',
       '',
-      Library.list('stats').filter((s) => s.imported).length +
+      records('stats').filter((s) => s.imported).length +
         ' imported games analyzed · ' +
-        Library.list('drills').filter((d) => d.imported).length +
+        records('drills').filter((d) => d.imported).length +
         ' game puzzles',
     ),
   );
@@ -489,7 +492,7 @@ function prepareRestore(data) {
       }
       for (const path of g.study.lines) {
         check(Array.isArray(path));
-        const board = new Chess(game.startFen);
+        const board = Rules.board(game.startFen);
         for (const u of path) check(typeof u === 'string' && board.move(Rules.move(u)));
       }
     }

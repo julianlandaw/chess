@@ -65,6 +65,7 @@
           </div>
         </div>
         <div id="board-message" aria-live="polite" hidden></div>
+        <div id="castles" class="study-row" hidden></div>
         <div id="controls" class="board-actions" aria-label="Board controls">
           <button class="icon-button" id="undo" title="Undo (U)" aria-label="Undo move">↶</button>
           <button class="icon-button" id="redo" title="Redo (R)" aria-label="Redo move">↷</button>
@@ -134,7 +135,13 @@
             </details>
           </div>
         </section>
-        <section class="tab-panel" id="play-panel">
+        <div class="study-row" id="positionTools">
+            <button id="editPosition" class="mini-button">Set up position</button>
+            <button id="lookupEndgame" class="mini-button" hidden>Check tablebase</button>
+            <small id="lookupNote" hidden>Checking sends this position to Lichess.</small>
+          </div>
+          <div id="tablebase" class="study-tools" hidden></div>
+          <section class="tab-panel" id="play-panel">
           <div class="status-card">
             <p class="eyebrow">Position</p>
             <h1 id="status" aria-live="polite">White to move</h1>
@@ -143,6 +150,17 @@
               Opening principle: develop your pieces, contest the center, and prepare to castle.
             </p>
           </div>
+          <details class="study-tools" id="variantSetup">
+              <summary id="variantSummary">Standard chess · Change variant</summary>
+              <div class="study-stack">
+                <label>Next game<select id="variant"><option value="standard">Standard chess</option><option value="chess960">Chess960</option></select></label>
+                <label id="numberField" hidden>Starting number (0–959)<input type="number" id="startNumber" min="0" max="959" placeholder="Random each game"/></label>
+                <div id="variantPreview"></div>
+                <small id="variantNote"></small>
+                <button class="mini-button" id="startVariant">Start new game</button>
+                <button class="mini-button" id="switchSides">Rematch · Same start, switch sides</button>
+              </div>
+          </details>
           <div class="game-setup">
             <div class="field">
               <label for="opponentMode">Opponent</label
@@ -329,6 +347,12 @@
           <div id="analysis-progress" role="status"></div>
           <div id="analysis-summary" class="analysis-summary" hidden></div>
           <div id="evalGraph" hidden></div>
+          <details class="study-tools" id="advancedReport" hidden>
+            <summary>Game phases &amp; highlights</summary>
+            <div id="phaseAccuracy"></div>
+            <div id="highlights" class="study-stack"></div>
+            <small>Opening covers moves 1–10. Endgame starts with ten pieces or fewer. Turning points cross an advantage threshold of 1.5 pawns with a loss of at least that size. Brilliant candidates are material offers confirmed by deeper searches with a clear gap over the next move. These are estimates.</small>
+          </details>
           <div id="criticalMoves" class="study-row"></div>
           <div id="reviewChoice" hidden>
             <p id="reviewFeedback" class="insight" aria-live="polite"></p>
@@ -441,6 +465,11 @@
             <details id="gameFilters">
               <summary>Position, ratings &amp; color</summary>
               <div class="search-fields">
+                <label for="variantFilter">Variant</label>
+                <select id="variantFilter"><option value="">Standard · Include all TWIC scores when no board is set</option><option value="standard">Standard only</option><option value="chess960">Chess960</option></select>
+                <div class="study-row" id="filter960" hidden>
+                <label>Starting number<input id="searchNumber" type="number" min="0" max="959" placeholder="0–959"/></label>
+                <button type="button" class="mini-button" id="useNumber">Set position</button></div>
                 <label for="positionFen">Position (FEN)</label>
                 <input
                   id="positionFen"
@@ -608,6 +637,7 @@
         <section class="tab-panel games-wrap" id="progress-panel" hidden>
           <p class="eyebrow">Practice log</p>
           <h2>Your progress</h2>
+          <label>Game variant <select id="progressVariant"><option value="standard">Standard chess</option><option value="chess960">Chess960</option></select></label>
           <div id="progressBody"></div>
           <button id="practiceMistakes" class="primary-button">Practice my mistakes</button>
         </section>
@@ -617,6 +647,25 @@
           <h2 id="libraryTitle">Saved games</h2>
           <button class="mini-button" id="toggleLibrary" hidden>Saved games</button>
         </div>
+        <details class="study-tools" id="preparation">
+          <summary>Opening explorer &amp; opponent preparation</summary>
+          <div class="study-grid">
+            <label>Games<select id="bookSource"><option value="own">My saved games</option><option value="search">Current search results</option></select></label>
+            <label>Player name (optional)<input id="bookName" placeholder="Exact name from PGN" /></label>
+          </div>
+          <small id="bookHelp"></small>
+          <div class="study-row"><button class="mini-button" id="buildBook">Build explorer</button><button class="mini-button" id="cancelBook" hidden>Cancel</button></div>
+          <small id="bookStatus" role="status"></small>
+          <section id="bookResults" hidden>
+            <div class="study-grid"><label>Starting layout<select id="bookStart"></select></label><label>Player’s color<select id="bookSide"><option value="w">White</option><option value="b">Black</option></select></label>
+            <label>Period<select id="bookPeriod"><option value="all">All dates</option><option value="recent">Last 12 months</option></select></label></div>
+            <div id="bookOverview"></div>
+            <div class="study-row" id="bookPath"></div>
+            <div id="bookMoves"></div>
+            <div class="study-row"><button id="bookEngine" class="mini-button">Study with Stockfish</button><button id="bookPractice" class="mini-button">Play against this repertoire</button></div>
+            <small>Study opens Review where you can save a training line. Play samples recorded replies, then uses Stockfish when the line runs out. Reloading ends the simulation.</small>
+          </section>
+        </details>
         <div id="onlineGames" hidden>
           <div id="searchSummary" hidden></div>
           <div class="study-row" id="explorer"></div>
@@ -743,7 +792,28 @@
         </div>
       </form>
     </dialog>
+    <dialog id="editor" aria-labelledby="editorTitle">
+      <div class="library-heading"><h2 id="editorTitle">Set up position</h2><button id="closeEditor" class="mini-button">Close</button></div>
+      <div class="editor-grid"><div>
+      <div id="editBoard" aria-label="Position editor"></div>
+      <div class="study-row"><button class="mini-button" id="clearEditor">Empty board</button><button class="mini-button" id="resetEditor">Initial</button><button class="mini-button" id="currentEditor">Current</button><button class="mini-button" id="flipEditor">Flip</button></div>
+      </div><div>
+      <p>Select a piece, then a square. Tap the same piece again to remove it.</p>
+      <div id="palette"></div>
+      <div class="study-grid">
+      <label>Turn<select id="editTurn"><option value="w">White</option><option value="b">Black</option></select></label>
+      <label>Variant<select id="editVariant"><option value="standard">Standard</option><option value="chess960">Chess960</option></select></label>
+      <label>Castling rights<input id="editRights" placeholder="KQkq or –" maxlength="4" autocapitalize="none"/></label>
+      <label>En passant<input id="editEp" placeholder="e3 or –" maxlength="2" autocapitalize="none"/></label>
+      <label>Halfmove clock<input id="editHalf" type="number" min="0"/></label><label>Move number<input id="editFull" type="number" min="1"/></label></div>
+      <p>Use KQ for White, kq for Black or rook file letters for Chess960. Leave blank for none.</p>
+      <div class="study-stack"><label>FEN<input id="editFen" spellcheck="false" /></label><button class="mini-button" id="editLoad">Load FEN</button></div>
+      </div></div>
+      <p id="editFeedback" role="status"></p>
+      <div class="study-row"><button class="mini-button" id="editAnalyze">Analyze in Review</button><button class="mini-button" id="editPlay">Play position</button><button class="mini-button" id="editSearch">Find games</button></div>
+    </dialog>
     <script src="chess.js"></script>
+    <script src="chess960.js"></script>
     <script src="storage.js"></script>
     <script src="vault.js"></script>
     <script src="clock.js"></script>
@@ -763,6 +833,10 @@
     <script src="live-stockfish.js"></script>
     <script src="review.js"></script>
     <script src="library.js"></script>
+    <script src="openings.js"></script>
+    <script src="preparation.js"></script>
+    <script src="editor.js"></script>
+    <script src="tablebase.js"></script>
     <script src="app.js"></script>
     <script src="self-tests.js"></script>
   </body>

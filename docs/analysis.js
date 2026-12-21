@@ -42,7 +42,7 @@ const Analysis = (() => {
     return Math.round((100 * known.reduce((sum, r) => sum + Math.exp(-r.loss / 210), 0)) / known.length);
   }
   function variation(fen, pv, numbered = false) {
-    const board = new Chess(fen),
+    const board = Rules.board(fen),
       san = [];
     let number = Number(fen.split(' ')[5]);
     for (const uci of (pv || []).slice(0, numbered ? 6 : 5)) {
@@ -58,7 +58,7 @@ const Analysis = (() => {
   // positional mistakes grouped by phase of the game.
   function missedTactic(fen, best) {
     if (!best) return;
-    const board = new Chess(fen);
+    const board = Rules.board(fen);
     const m = board.move(Rules.move(best));
     if (!m) return;
     if (m.promotion) return 'Missed promotion';
@@ -79,6 +79,35 @@ const Analysis = (() => {
     if (m.san.endsWith('+')) return 'Missed check';
     if (m.captured) return 'Missed capture';
   }
+  function phase(fen){
+    if(fen.split(' ')[0].replace(/[^a-z]/gi,'').length<=10)return 'Endgame';
+    return Number(fen.split(' ')[5])<=10?'Opening':'Middlegame';
+  }
+  function phaseAccuracy(rows){
+    return ['Opening','Middlegame','Endgame'].map(name=>{
+      const subset=rows.filter(r=>phase(r.fen)===name);
+      return {name,white:accuracy(subset.filter(r=>r.move.color==='w')),black:accuracy(subset.filter(r=>r.move.color==='b'))};
+    });
+  }
+
+  // An offer is a legal capture of the moved piece that wins at least
+  // an exchange even after an immediate recapture. Stockfish still has
+  // to confirm that the offer was sound and clearly better than alternatives.
+  function sacrifice(fen,move){
+    const value={p:1,n:3,b:3,r:5,q:9,k:0};
+    const cost=value[move.piece]-(value[move.captured]||0);
+    if(cost<2||move.san.endsWith('#'))return false;
+    const game=Rules.board(fen);
+    if(!game.move(move))return false;
+    for(const reply of game.moves({verbose:true})){
+      if(reply.to!==move.to||!reply.captured)continue;
+      game.move(reply);
+      const recapture=game.moves({verbose:true}).some(m=>m.to===move.to&&m.captured);
+      game.undo();
+      if(!recapture||cost-value[reply.promotion||reply.piece]>=2)return true;
+    }
+    return false;
+  }
   function row(move, position, before, after) {
     const fen = position.fen,
       best = before.pv?.[0],
@@ -92,11 +121,13 @@ const Analysis = (() => {
         : n >= 80 && b?.winner
           ? 'Allowed mate'
           : (n >= 80 && missedTactic(fen, best)) ||
-            (fen.split(' ')[0].replace(/[^a-zA-Z]/g, '').length <= 10
-              ? 'Endgame'
-              : Number(fen.split(' ')[5]) <= 10
-                ? 'Opening'
-                : 'Middlegame');
+            phase(fen);
+    const sign=move.color==='w'?1:-1;
+    const advantage=score=>score?.winner?score.winner:score?.cp>=150?1:score?.cp<=-150?-1:0;
+    const turning=n>=150&&advantage(a)!==advantage(b);
+    const offer=best===Rules.uci(move)&&a&&b&&(b.winner===sign||b.cp*sign>=-30)&&sacrifice(fen,move);
+    const verified=before.deep&&after.deep;
+    const brilliant=!!(offer&&verified&&before.gap>=100&&loss(a,b,move.color)<50);
     return {
       move,
       fen,
@@ -105,7 +136,8 @@ const Analysis = (() => {
       loss: n,
       grade: grade(n),
       line: variation(fen, before.pv),
-      verified: before.deep && after.deep,
+      verified,offer:!!offer,brilliant,turning,
+      tactic:/^(Missed|Allowed) /.test(theme),
     };
   }
 
@@ -114,39 +146,45 @@ const Analysis = (() => {
       positions = Rules.timeline(session.startFen, moves, !!session.boardEnd);
     const sequence = moves.map(Rules.uci);
     const values = [];
-    async function search(i, deep = false) {
+    async function search(i, deep = false, compare=false) {
       const pos = positions[i];
       if (pos.end) return { score: evaluation(pos), deep: true };
-      const result = await engine.analyze(pos.fen, depth + (deep ? 3 : 0), 1, 20, {
+      const result = await engine.analyze(pos.fen, depth + (deep ? 3 : 0), compare?2:1, 20, {
         moveTime,
         startFen: session.startFen,
         moves: sequence.slice(0, i),
       });
       const line = result.lines[0];
-      return { score: evaluation(pos, line), pv: line?.pv, deep };
+      const score=evaluation(pos,line);
+      const gap=compare?loss(score,evaluation(pos,result.lines[1]),pos.turn):null;
+      return { score, pv: line?.pv, deep,gap };
     }
     for (let i = 0; i < positions.length; i++) {
       progress('Evaluating position ' + (i + 1) + ' of ' + positions.length);
       values.push(await search(i));
     }
     const buildRows = () => moves.map((m, i) => row(m, positions[i], values[i], values[i + 1]));
-    const candidates = buildRows()
-      .map((r, i) => ({ ...r, i }))
+    const initial=buildRows().map((r,i)=>({...r,i}));
+    const candidates = initial
       .filter((r) => r.loss >= 80 && (session.mode === 'local' || r.move.color === session.color))
       .sort((a, b) => b.loss - a.loss)
       .slice(0, 3);
-    for (const { i } of candidates) {
+    const offers=initial.filter(r=>r.offer).slice(0,3);
+    for (const { i,offer } of [...offers,...candidates]) {
       progress(
         'Checking ' + Rules.number(positions[i].fen, moves[i].color) + ' ' + moves[i].san + ' more deeply',
       );
-      for (const index of [i, i + 1]) if (!values[index].deep) values[index] = await search(index, true);
+      for (const index of [i, i + 1]){
+        const compare=offer&&index===i;
+        if(!values[index].deep||compare)values[index]=await search(index,true,compare);
+      }
     }
     return { positions, rows: buildRows(), scores: values.map((v) => v.score) };
   }
 
   // Compare the candidate against a fresh search, including moves outside the first three lines.
   async function acceptable(fen, input, engine) {
-    const board = new Chess(fen),
+    const board = Rules.board(fen),
       side = board.turn();
     const m = board.move(input);
     if (!m) return false;
@@ -180,7 +218,7 @@ const Analysis = (() => {
     grade,
     accuracy,
     variation,
-    missedTactic,
+    missedTactic,phaseAccuracy,sacrifice,
     review,
     acceptable,
     computerMove,

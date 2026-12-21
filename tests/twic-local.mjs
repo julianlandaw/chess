@@ -4,7 +4,7 @@ import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs'
 import { runInThisContext } from 'node:vm';
 import assert from 'node:assert/strict';
 
-for (const name of ['chess', 'game', 'database', 'positions', 'twic']) {
+for (const name of ['chess', 'chess960', 'game', 'database', 'positions', 'twic']) {
   runInThisContext(readFileSync(new URL('../docs/' + name + '.js', import.meta.url), 'utf8'), {
     filename: name + '.js',
   });

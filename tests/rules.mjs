@@ -5,6 +5,7 @@ import test from 'node:test';
 globalThis.window = globalThis;
 for (const name of [
   'chess',
+  'chess960',
   'clock',
   'game',
   'notation',

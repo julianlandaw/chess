@@ -84,6 +84,8 @@ class GameResults {
   constructor(search, runSearch) {
     this.explore = search.explore;
     this.cacheKey = search.source + '-' + (search.player || '').toLowerCase();
+    this.chess960=search.filters.variantFilter==='chess960';
+    if(this.chess960)this.cacheKey+='/960';
     this.refresh = search.refresh;
     this.cacheGeneration = cacheGeneration;
     const { source, label, player, archive, issue, filters } = search;
@@ -218,7 +220,7 @@ class GameResults {
         this.render();
       },
       this.until,
-      activity,
+      activity,this.chess960,
     );
     signal.throwIfAborted();
     if (Vault.available && this.cacheGeneration === cacheGeneration) {
@@ -246,7 +248,7 @@ class GameResults {
       const month = this.month.value || this.remaining[0];
       this.render();
       activity();
-      const games = await this.cached(month, () => GameDatabase.chesscom(this.player, month, signal));
+      const games = await this.cached(month, () => GameDatabase.chesscom(this.player, month, signal,this.chess960));
       activity(false);
       const reorder = this.games.at(-1)?.month < month;
       await this.addOnline(games);
@@ -264,6 +266,7 @@ class GameResults {
     const first = this.games.length;
     this.checked += games.length;
     const candidates = games.filter((game) => {
+      if(!!game.chess960!==this.chess960)return false;
       game.side = GameDatabase.playerSide(game, this.player, this.source);
       return (
         PositionSearch.accepts(game, this.filters) &&
@@ -382,7 +385,7 @@ class GameResults {
 
   showStats(stats) {
     const partial = (this.loading || !!this.error || this.stopped) && !this.extraKeys;
-    renderGameStats(this.summary, stats, partial, this.moveTable, this.filters.position, this.explore);
+    renderGameStats(this.summary, stats, partial, this.chess960&&!this.filters.position?null:this.moveTable, this.filters.position, this.explore);
   }
 
   async load(olderFrom = 0) {
@@ -417,7 +420,8 @@ class GameResults {
           throw Error(
             'This file lacks position, rating and color data. Rebuild it with python3 tools/update_twic.py and reopen it.',
           );
-        if (position || (!this.player && !this.issue)) {
+        if(this.filters.variantFilter&&!this.archive.index.chess960)throw Error('Rebuild this TWIC file with python3 tools/export_twic.py for variant searches.');
+        if (this.chess960 || position || (!this.player && !this.issue)) {
           await this.loadMatches();
           return;
         }
@@ -425,6 +429,7 @@ class GameResults {
         this.games = [];
         for (const game of results.games) {
           signal.throwIfAborted();
+          if(this.filters.variantFilter==='standard'&&game.chess960)continue;
           if (!PositionSearch.accepts(game, this.filters) || !GameDatabase.matches(game, this.filters))
             continue;
           if (this.filters.minMoves || this.filters.maxMoves) {
@@ -590,11 +595,23 @@ function bindFilters() {
   const fields = $('gameFilters');
   const fen = $('positionFen');
   const feedback = $('filterFeedback');
+  const variant=$('variantFilter');
+  variant.oninput=()=>$('filter960').hidden=variant.value!=='chess960';
+  $('useNumber').onclick=()=>{
+    if(!$('searchNumber').value||!$('searchNumber').reportValidity()){
+      feedback.textContent='Enter a number from 0 to 959.';
+      return;
+    }
+    fen.value=Chess960.start($('searchNumber').valueAsNumber);
+    fen.dispatchEvent(new Event('input',{bubbles:true}));
+  };
   function setBoard(board) {
     if (!board) {
       feedback.textContent = 'Open a game in Review first.';
       return;
     }
+    variant.value=(board===session.game?session:review.source).chess960?'chess960':'';
+    variant.oninput();
     fen.value = board.fen();
     fen.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -609,6 +626,7 @@ function bindFilters() {
   };
   $('clearFilters').onclick = () => {
     for (const input of fields.querySelectorAll('input, select')) input.value = '';
+    variant.oninput();
     fen.dispatchEvent(new Event('input', { bubbles: true }));
   };
   function rating(side) {
@@ -629,9 +647,12 @@ function bindFilters() {
         throw Error('From must precede Through.');
       if (extra.minMoves && extra.maxMoves && Number(extra.minMoves) > Number(extra.maxMoves))
         throw Error('Minimum moves exceeds maximum.');
+      if(Chess960.fileRights(fen.value.trim().replace(/\s+/g,' ')))variant.value='chess960';
+      variant.oninput();
       return {
         ...extra,
-        position: fen.value.trim() ? PositionSearch.parse(fen.value) : '',
+        variantFilter:variant.value,
+        position:fen.value.trim()?PositionSearch.key(PositionSearch.readBoard(fen.value,variant.value==='chess960')):'',
         side: $('playerSide').value,
         result: $('gameOutcome').value,
         white: rating('white'),
@@ -645,12 +666,14 @@ function bindFilters() {
 }
 
 // Keep the submitted board visible even when the form has since been edited.
-function showFilters({ position, side, result, white, black, ...extra }) {
+function showFilters({ position, variantFilter, side, result, white, black, ...extra }) {
   const summary = $('searchSummary');
   summary.replaceChildren();
   const labels = element('div', '');
-  {
-    const board = position ? new Chess(position + ' 0 1') : new Chess();
+  if(variantFilter)labels.append(element('strong','',variantFilter==='chess960'?'Chess960 · ':'Standard chess · '));
+  if(!position&&variantFilter==='chess960')labels.append('All starting layouts');
+  else {
+    const board = position ? Rules.board(position + ' 0 1') : new Chess();
     summary.append(positionPreview(board));
     labels.append(element('strong', '', Rules.color(board.turn()) + ' to move'));
   }
@@ -680,6 +703,7 @@ function bindGameSearch() {
   const twic = bindTwic();
   const readFilters = bindFilters();
   let results, currentSearch;
+  const resetBook=bindPreparation(()=>results);
   let refresh = false;
   bindSearchTools(
     () => results,
@@ -695,6 +719,7 @@ function bindGameSearch() {
   function explorer(search) {
     const { trail, index } = search;
     const controls = $('explorer');
+    controls.hidden=search.filters.variantFilter==='chess960'&&!search.filters.position;
     function jump(i) {
       search.index = i;
       search.filters = { ...search.filters, position: trail[i].position };
@@ -716,7 +741,7 @@ function bindGameSearch() {
       element('small', '', 'Select a next move below to explore it.'),
     );
     search.explore = (san) => {
-      const game = new Chess(trail[index].fen || Rules.start);
+      const game = Rules.board(trail[index].fen || Rules.start);
       const label = Rules.number(game.fen(), game.turn()) + san;
       if (!game.move(san)) return;
       trail.splice(index + 1, Infinity, { fen: game.fen(), position: PositionSearch.key(game), label });
@@ -724,6 +749,7 @@ function bindGameSearch() {
     };
   }
   function runSearch(search) {
+    resetBook();
     $('stopExport').click();
     $('exportStatus').textContent = '';
     results?.controller.abort();
@@ -749,6 +775,7 @@ function bindGameSearch() {
       $('stopExport').click();
       results.controller.abort();
       results = currentSearch = null;
+      resetBook();
       $('searchResults').replaceChildren();
       $('toggleLibrary').hidden = true;
       showLibrary(true);
@@ -807,7 +834,7 @@ function bindGameSearch() {
       {
         label: 'Start',
         position: filters.position,
-        fen: filters.position ? PositionSearch.readBoard($('positionFen').value).fen() : '',
+        fen: filters.position ? PositionSearch.readBoard($('positionFen').value,filters.variantFilter==='chess960').fen() : '',
       },
     ];
     runSearch(search);

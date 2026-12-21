@@ -111,10 +111,12 @@ const Library = (() => {
         id: session.id,
         accuracy: Analysis.accuracy(relevant),
         counts,
+        openingMistakes:report.rows.slice(0,20).flatMap((r,i)=>r.loss>=80?[{i,theme:r.theme,best:r.best}]:[]),
         plies: relevant.length,
         date: new Date().toISOString(),
         mode: session.mode,
         imported: session.imported,
+        chess960:session.chess960,
       },
       100,
     );
@@ -126,6 +128,7 @@ const Library = (() => {
       exercises.unshift({
         id,
         imported: session.imported,
+        chess960:session.chess960,
         sourceId: session.id,
         fen: row.fen,
         title: row.theme,

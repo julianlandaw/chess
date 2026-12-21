@@ -145,6 +145,10 @@ function renderGameStats(container, stats, partial, moves, position, explore) {
     ratings.append(cell);
   }
   container.append(ratings);
+  if(!moves){
+    container.append(element('small','','Set a Chess960 number or a position to see its next moves.'));
+    return;
+  }
   const panel = renderNextMoves(stats, moves, position, previous?.open ?? true, explore);
   container.append(panel);
   const scroll = panel.querySelector('.move-breakdown');

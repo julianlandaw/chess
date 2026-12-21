@@ -8,8 +8,16 @@ const Rules = (() => {
   const move = (str) => ({ from: str.slice(0, 2), to: str.slice(2, 4), promotion: str[4] });
   const number = (fen, side) => fen.split(' ')[5] + (side === 'w' ? '.' : '…');
 
-  function position(input) {
-    const fen = input.trim().replace(/\s+/g, ' ');
+  function board(fen) {
+    return Chess960.fileRights(fen) ? new Chess960.Board(fen) : new Chess(fen);
+  }
+  function position(input, variant = false) {
+    let fen = input.trim().replace(/\s+/g, ' ');
+    if (variant || Chess960.fileRights(fen)) {
+      fen = Chess960.normalize(fen);
+      position(Chess960.plain(fen));
+      return board(fen);
+    }
     const [pieces, turn, rights, ep, half, full] = fen.split(' ');
     const game = new Chess();
     if (
@@ -125,10 +133,12 @@ const Rules = (() => {
   function chess960(headers) {
     return /^(chess960|fischerrandom(chess)?)$/i.test((headers.get('Variant') || '').replace(/[\s-]/g, ''));
   }
-  function parse(text, fallback = start, imported = false) {
+  function parse(text, fallback = start, imported = false, variant = false) {
     const { headers, words, result } = mainline(text);
-    if (chess960(headers)) throw Error('This game uses Chess960. Review supports standard chess.');
-    const game = position(headers.get('FEN') || fallback);
+    if (chess960(headers) && !headers.has('FEN')) throw Error('Chess960 requires a starting FEN.');
+    const fen = headers.get('FEN') || fallback;
+    variant = variant || chess960(headers) || Chess960.fileRights(fen);
+    const game = position(fen,variant);
     const startFen = game.fen();
     const moves = [];
     const keys = [positionKey(game)];
@@ -143,7 +153,8 @@ const Rules = (() => {
       throw Error('The PGN result conflicts with the final position.');
     if (!end && result !== '*') end = { result, reason: 'Recorded result' };
     const tags = [...headers].filter(([name]) => !['Result', 'SetUp', 'FEN'].includes(name));
-    return { game, startFen, moves, end, tags, keys };
+    if(variant&&!headers.has('Variant'))tags.push(['Variant','Chess960']);
+    return { game, startFen, moves, end, tags, keys, chess960:variant };
   }
 
   function timeline(startFen, moves, claimFinal = true) {
@@ -168,9 +179,9 @@ const Rules = (() => {
     }
     return positions;
   }
-  function adapt(level, history) {
+  function adapt(level, history, variant=false) {
     const recent = history
-      .filter((r) => r.mode === 'computer' && r.level === level && r.end && !r.imported)
+      .filter((r) => r.mode === 'computer' && r.level === level && r.end && !r.imported && !!r.chess960===variant)
       .slice(0, 3);
     if (recent.length < 3) return level;
     const points = recent.reduce(
@@ -188,6 +199,7 @@ const Rules = (() => {
     uci,
     move,
     number,
+    board,
     position,
     positionKey,
     occurrences,
@@ -203,7 +215,8 @@ const Rules = (() => {
 
 class GameSession {
   constructor(data = {}) {
-    Object.assign(this, Rules.parse(data.pgn || '', data.startFen || Rules.start, data.imported));
+    Object.assign(this, Rules.parse(data.pgn || '', data.startFen || Rules.start, data.imported, data.chess960));
+    this.fixedStart=this.chess960 && Chess960.number(this.startFen)===data.fixedStart?data.fixedStart:undefined;
     this.id = data.id || GameSession.newId();
     this.parentId = data.parentId;
     this.collection = data.collection || '';
@@ -253,6 +266,8 @@ class GameSession {
       level: this.level,
       personality: this.personality,
       time: this.time,
+      chess960:this.chess960,
+      fixedStart:this.fixedStart,
     };
   }
   get pgn() {
@@ -260,7 +275,7 @@ class GameSession {
     // Keep the live chess.js headers untouched so takebacks cannot leave a stale result.
     const tags = this.tags.map(([key, value]) => '[' + key + ' "' + value + '"]');
     tags.push('[Result "' + result + '"]');
-    if (this.startFen !== Rules.start) tags.push('[SetUp "1"]', '[FEN "' + this.startFen + '"]');
+    if (this.chess960 || this.startFen !== Rules.start) tags.push('[SetUp "1"]', '[FEN "' + this.startFen + '"]');
     const notation = [];
     let n = Number(this.startFen.split(' ')[5]);
     for (const [i, m] of this.moves.entries()) {

@@ -180,6 +180,7 @@ function initStudy() {
     }
     const next = new GameSession({
       mode: 'computer',
+      chess960:tab==='review'?review.source.chess960:session.chess960,
       startFen: $('playDialog').dataset.fen,
       color: $('playSide').value,
       level: Number($('playLevel').value),
@@ -250,7 +251,7 @@ function renderStudy() {
   $('studyLines').replaceChildren();
   if (!$('studyEditor').hidden)
     for (const path of s.study.lines) {
-      const game = new Chess(s.startFen),
+      const game = Rules.board(s.startFen),
         row = element('div', 'line-trail');
       let main = 0;
       while (main < path.length && main < s.moves.length && path[main] === Rules.uci(s.moves[main])) main++;
@@ -361,7 +362,7 @@ function saveTrainingLine() {
   const line = review.path.slice(),
     side = $('trainSide').value,
     fen = review.source.startFen;
-  const game = new Chess(fen),
+  const game = Rules.board(fen),
     san = [];
   for (const uci of line) san.push(game.move(Rules.move(uci)).san);
   // A lesson must end on the trainee's move.
@@ -382,6 +383,7 @@ function saveTrainingLine() {
     fen,
     side,
     line,
+    chess960:review.source.chess960,
     theme: 'My lines',
     objective: 'opening',
     answer: san.join(' '),
@@ -414,6 +416,7 @@ async function makePuzzle() {
       theme: 'Game study',
       imported: true,
       manual: true,
+      chess960:source.chess960,
       sourceId: source.id,
       objective: 'retry',
       prompt: Rules.color(review.game.turn()) + ' to move. ' + theme + '.',

@@ -1,12 +1,12 @@
 // Summarize the whole selection while keeping the first batch available for review.
 // Additional matches need just a four-byte game key until the reader requests them.
-importScripts('chess.js', 'game.js', 'database.js', 'game-stats.js', 'positions.js', 'twic.js');
+importScripts('chess.js', 'chess960.js', 'game.js', 'database.js', 'game-stats.js', 'positions.js', 'twic.js');
 
 onmessage = async ({ data: { file, player, issue, filters, month, query, batchSize } }) => {
   try {
     const archive = await TwicArchive.open(file);
     const signal = new AbortController().signal;
-    const rows = filters.position
+    const rows = filters.variantFilter==="chess960"?archive.chess960Rows(player,issue,filters,signal):filters.position
       ? archive.positionRows(player, issue, filters, signal)
       : archive.filteredWeeks(filters, signal);
     const stats = new GameStats();

@@ -111,6 +111,38 @@ class TwicArchive {
     };
   }
 
+  // The standard position index excludes variants. Narrow to tagged scores
+  // here and replay them only when a board has been supplied.
+  async *chess960Rows(player,issue,filters,signal){
+    const {chess960,stride}=this.index;
+    const target=filters.position;
+    const moves=target&&PositionSearch.moveTable(target);
+    const keys=Object.keys(chess960).map(Number).reverse().filter(k=>!issue||Math.floor(k/stride)===issue);
+    const rows=player?(await this.playerRows(player,issue,signal)).rows:await this.rowsForKeys(keys,signal);
+    const starts=new Map();
+    for(const row of rows){
+      signal.throwIfAborted();
+      if(!Object.hasOwn(chess960,row[0])||!this.accepts(row,filters))continue;
+      row[11]=-1;
+      if(target){
+        const fen=chess960[row[0]];
+        if(!fen)continue;
+        if(!starts.has(fen))starts.set(fen,Chess960.normalize(fen));
+        const start=starts.get(fen);
+        // Lost castling rights cannot be restored.
+        if([...target.split(' ')[2].replace('-','')].some(file=>!start.split(' ')[2].includes(file)))continue;
+        const score=await this.entry(row).readPgn();
+        try{
+          const {words}=Rules.mainline(score);
+          const ply=PositionSearch.find(start,words,target);
+          if(ply<0)continue;
+          row[11]=moves.code(words[ply]);
+        }catch{continue;}
+      }
+      yield row;
+    }
+  }
+
   async *filteredWeeks(filters, signal) {
     for (const issue of this.issues) {
       signal.throwIfAborted();
@@ -122,6 +154,7 @@ class TwicArchive {
   }
 
   accepts(row, filters) {
+    if(filters.variantFilter==='standard'&&Object.hasOwn(this.index.chess960,row[0]))return false;
     return (
       PositionSearch.accepts(
         { result: row[6], whiteElo: row[8], blackElo: row[9], side: row[10] },
@@ -205,12 +238,16 @@ class TwicArchive {
     const issue = Math.floor(key / this.index.stride);
     const number = key % this.index.stride;
     const name = white + ' vs ' + black;
-    const details = [date, event, round && round !== '?' && 'Round ' + round, eco, 'TWIC ' + issue]
+    const fen=this.index.chess960?.[key];
+    const chess960=fen!==undefined;
+    const number960=fen?Chess960.number(fen):undefined;
+    const details = [chess960&&('Chess960'+(number960===undefined?'':' #'+number960)),date, event, round && round !== '?' && 'Round ' + round, eco, 'TWIC ' + issue]
       .filter(Boolean)
       .join(' · ');
     return {
       id: 'twic-' + issue + '-' + (number + 1),
       key,
+      chess960,
       white,
       black,
       event,

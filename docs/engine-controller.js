@@ -158,6 +158,8 @@
       this.worker.postMessage(`setoption name MultiPV value ${this.active.multiPV}`);
       this.worker.postMessage(`setoption name Skill Level value ${this.active.skill}`);
       const { startFen, moves, moveTime } = this.active.context;
+      const variant = Chess960.fileRights(startFen || this.active.fen);
+      this.worker.postMessage('setoption name UCI_Chess960 value '+variant);
       const position = startFen && moves?.length ? startFen + ' moves ' + moves.join(' ') : this.active.fen;
       this.worker.postMessage('position fen ' + position);
       if (this.active.context.infinite) {

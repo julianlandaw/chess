@@ -25,7 +25,7 @@ const Notation = (() => {
     const main = source.moves.map(Rules.uci);
     const body = text.replace(/^\s*\[\w+\s+"(?:[^"\\]|\\.)*"\s*\]\s*$/gm, '');
     if (!/[{(;!?$]/.test(body)) return study;
-    let game = new Chess(source.startFen),
+    let game = Rules.board(source.startFen),
       path = [],
       fens = [source.startFen];
     const stack = [];
@@ -38,7 +38,7 @@ const Notation = (() => {
         stack.push({ game, path, fens });
         path = path.slice(0, -1);
         fens = fens.slice(0, -1);
-        game = new Chess(fens.at(-1));
+        game = Rules.board(fens.at(-1));
         continue;
       }
       if (raw === ')') {
@@ -113,7 +113,7 @@ const Notation = (() => {
     }
     const finalKey = main.join(' ');
     function line(fen, key, first, variation = false, extension = false) {
-      const game = new Chess(fen);
+      const game = Rules.board(fen);
       const pieces = [];
       while (first) {
         const previous = game.fen(),

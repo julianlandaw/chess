@@ -65,7 +65,7 @@ class Practice {
     }
     this.index = this.deck.length ? index % this.deck.length : 0;
     this.item = this.deck[this.index];
-    this.game = new Chess(this.item?.fen || Rules.start);
+    this.game = Rules.board(this.item?.fen || Rules.start);
     this.side = this.item?.side || this.game.turn();
     this.flip = this.side === 'b';
     this.busy = this.done = false;
@@ -197,7 +197,7 @@ class Practice {
     const mate = this.game.in_checkmate();
     if (!this.attempted) {
       const data = Library.read('training', {});
-      const topic = item.objective === 'retry' ? item.title : item.theme;
+      const topic = (item.chess960?'Chess960 · ':'')+(item.objective === 'retry' ? item.title : item.theme);
       const record = (data[topic] ??= { tries: 0, correct: 0 });
       record.tries++;
       if ((accepted || mate) && !this.hints && !this.endgame) record.correct++;
@@ -314,7 +314,7 @@ class Practice {
       }
       return;
     }
-    this.game = new Chess(this.item.fen);
+    this.game = Rules.board(this.item.fen);
     this.done = false;
     this.feedback = 'Showing the solution…';
     this.render();
