@@ -145,6 +145,36 @@ async function liveLines(count = 3) {
     `$("liveLines").childElementCount===${count} && !$("evalBar").hidden && Number($("liveDepth").textContent.split(" ")[1]) >= 5`,
   );
 }
+async function checkFlippedPhone(width) {
+  // Measure the visible result after Chrome has painted the first evaluation.
+  // White's fill should start at the top of the track when Black is at the bottom.
+  await until('$("evalBar").firstElementChild.offsetHeight > 0');
+  const layout = await js(`(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const bar = $("evalBar"), track = bar.getBoundingClientRect();
+    const fill = bar.firstElementChild.getBoundingClientRect();
+    const boardRect = $("board").getBoundingClientRect();
+    return {
+      firstSquare: $("board").firstElementChild.dataset.square,
+      fillOffset: fill.top - track.top - bar.clientTop,
+      barGap: boardRect.left - track.right,
+      boardTop: boardRect.top,
+      linesBottom: $("liveLines").getBoundingClientRect().bottom,
+      height: innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      width: innerWidth
+    };
+  })()`);
+  const detail = JSON.stringify(layout);
+  assert.equal(layout.firstSquare, 'h1', 'Black at the bottom ' + detail);
+  assert.ok(Math.abs(layout.fillOffset) < 0.5, 'White fill at the top of the evaluation bar ' + detail);
+  assert.ok(layout.barGap >= 0, 'Evaluation bar clear of the board ' + detail);
+  assert.ok(layout.boardTop >= 0, 'Top rank visible ' + detail);
+  assert.ok(layout.linesBottom <= layout.height, 'All three engine lines visible ' + detail);
+  assert.ok(layout.scrollWidth <= layout.width, 'No horizontal overflow ' + detail);
+  console.log('PASS flipped board, evaluation bar and three Play lines fit together at ' + width + 'px');
+}
 async function testLivePlay() {
   await check('Live Stockfish is optional in Play', '$("liveToggle").offsetWidth && $("livePanel").hidden');
   await moves('e2');
@@ -194,13 +224,7 @@ async function testLivePlay() {
     await js('window.scrollTo(0,0)');
     await click('liveToggle');
     await liveLines();
-    await check(
-      'flipped board, evaluation bar and three Play lines fit together at ' + width + 'px',
-      `getComputedStyle($("evalBar")).alignItems==="flex-start" &&
-       $("evalBar").getBoundingClientRect().right <= $("board").getBoundingClientRect().left &&
-       $("board").getBoundingClientRect().top >= 0 && $("liveLines").getBoundingClientRect().bottom <= innerHeight &&
-       document.documentElement.scrollWidth<=innerWidth`,
-    );
+    await checkFlippedPhone(width);
     if (width === 390) await click('liveToggle');
   }
   await shot('live-play-phone');
