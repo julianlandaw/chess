@@ -30,10 +30,9 @@ function playSound(type) {
 }
 function fullBoardSize() {
   const workspace = document.querySelector('.workspace');
-  const isStacked = window.innerWidth <= 860;
   const side = document.querySelector('.side-panel').offsetWidth;
   const gap = parseFloat(getComputedStyle(workspace).columnGap);
-  return Math.min(720, isStacked ? workspace.clientWidth : workspace.clientWidth - side - gap);
+  return Math.min(720, workspace.clientWidth - side - gap);
 }
 
 function defaultBoardSize() {
@@ -45,9 +44,9 @@ function defaultBoardSize() {
 
 function updateBoardSize(value, persist = true) {
   const size = Math.max(55, Math.min(100, Number(value) || 100));
-  document
-    .querySelector('.workspace')
-    .style.setProperty('--board-size', `${Math.round((fullBoardSize() * size) / 100)}px`);
+  // On phones the slider sizes the board within its column, leaving controls full width.
+  const width = innerWidth <= 860 ? size + '%' : Math.round((fullBoardSize() * size) / 100) + 'px';
+  document.querySelector('.workspace').style.setProperty('--board-size', width);
   document.getElementById('boardSize').value = size;
   document.getElementById('boardSizeValue').value = `${size}%`;
   if (persist) {
@@ -180,6 +179,21 @@ function setLiveAnalysis(enabled) {
   if (liveStockfish.enabled === enabled || tab === 'puzzles') return;
   liveStockfish.setEnabled(enabled);
   if (tab === 'review') review.setLiveLayout(enabled);
+  if (enabled) requestAnimationFrame(fitLiveBoard);
+}
+function fitLiveBoard() {
+  if (!liveStockfish.enabled || (tab !== 'play' && tab !== 'review')) return;
+  if (innerWidth > 860 && innerHeight > 520) return;
+  // On a short screen the variations may extend below the fold. Never
+  // scroll a rank off the top to make space for an extra recommendation.
+  const view = window.visualViewport;
+  const top = view?.offsetTop || 0;
+  const bottom = top + (view?.height || window.innerHeight);
+  const boardRect = $('board').getBoundingClientRect();
+  const lines = $('liveLines').getBoundingClientRect();
+  const needed = Math.max(0, Math.max(boardRect.bottom, lines.bottom) + 4 - bottom);
+  const room = boardRect.top - top - 4;
+  window.scrollBy(0, Math.floor(Math.min(needed, room)));
 }
 function refreshLiveAnalysis() {
   if (tab === 'review') return review.render();
@@ -217,8 +231,6 @@ function refreshLiveAnalysis() {
 $('liveToggle').onclick = () => {
   setLiveAnalysis(!liveStockfish.enabled);
   refreshLiveAnalysis();
-  if (liveStockfish.enabled && window.innerWidth <= 860 && (tab === 'play' || tab === 'review'))
-    $('liveLines').scrollIntoView({ block: 'nearest' });
 };
 $('positionFen').addEventListener('input', () => {
   if (tab === 'games') refreshLiveAnalysis();
@@ -742,9 +754,14 @@ for (const [id, key] of [
 }
 $('boardSize').oninput = () => updateBoardSize($('boardSize').value);
 $('fitBoard').onclick = fitBoardToWindow;
-window.addEventListener('resize', () =>
-  updateBoardSize(boardSizeIsManual ? $('boardSize').value : defaultBoardSize(), false),
-);
+let layoutWidth = innerWidth;
+window.addEventListener('resize', () => {
+  updateBoardSize(boardSizeIsManual ? $('boardSize').value : defaultBoardSize(), false);
+  // Refocus on rotation, without fighting a scroll that hides the browser toolbar.
+  if (innerWidth !== layoutWidth && liveStockfish.enabled && $('board').getBoundingClientRect().bottom > 0)
+    requestAnimationFrame(fitLiveBoard);
+  layoutWidth = innerWidth;
+});
 document.addEventListener('keydown', (event) => {
   if (
     event.ctrlKey ||

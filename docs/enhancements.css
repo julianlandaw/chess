@@ -656,8 +656,8 @@ button.move:hover {
     left: 1px;
     width: 7px;
   }
-  body[data-tab='review'] #board-shell,
-  body:has(#liveToggle[aria-checked='true']) #board-shell {
+  /* Leave the same gutter for the evaluation bar whether analysis is on or off. */
+  body:is([data-tab='play'], [data-tab='review']) #board-shell {
     padding-left: 12px;
   }
   body:is([data-tab='games'], [data-tab='progress']) .board-column {
@@ -738,7 +738,16 @@ button.move:hover {
     display: none;
   }
   #liveStockfish {
-    padding: 8px 14px;
+    padding: 6px 10px;
+  }
+  #liveLines {
+    grid-template-rows: repeat(var(--line-count), minmax(40px, auto));
+    gap: 3px;
+  }
+  .live-line {
+    gap: 6px;
+    padding: 3px 5px;
+    line-height: 1.3;
   }
   .puzzle-wrap,
   .review-wrap,
@@ -763,10 +772,19 @@ button.move:hover {
   }
 }
 @media (max-width: 520px) {
-  /* Reserve room for the clock, controls and three analysis rows on short phones. */
-  body[data-tab='play']:has(#liveToggle[aria-checked='true']) #board-shell {
-    align-self: center;
-    width: min(100%, max(300px, 100svh - 365px));
+  #evalBar {
+    top: 4px;
+    bottom: 4px;
+  }
+}
+/* A phone on its side has room for the board and analysis side by side. */
+@media (min-width: 560px) and (max-width: 860px) and (max-height: 520px) {
+  body:is([data-tab='play'], [data-tab='review']) .workspace {
+    width: calc(100% - 16px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  body:is([data-tab='play'], [data-tab='review']) .side-panel {
+    margin-top: 42px;
   }
 }
 @media (max-width: 360px) {

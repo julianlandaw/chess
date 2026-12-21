@@ -175,6 +175,75 @@ async function checkFlippedPhone(width) {
   assert.ok(layout.scrollWidth <= layout.width, 'No horizontal overflow ' + detail);
   console.log('PASS flipped board, evaluation bar and three Play lines fit together at ' + width + 'px');
 }
+async function checkPhoneBoard(label, before) {
+  const layout = await js(`(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const rect = el => el.getBoundingClientRect();
+    const board = rect($('board')), bar = rect($('evalBar'));
+    const squares = [...$('board').querySelectorAll('.square')].map(rect);
+    const pieces = [...$('board').querySelectorAll('.piece-icon')].map(rect);
+    const {offsetTop,offsetLeft,width,height}=visualViewport;
+    return {
+      width: board.width, height: board.height, top: board.top, bottom: board.bottom,
+      barGap: board.left - bar.right,
+      squares: squares.filter(s => Math.abs(s.width-board.width/8)<1 && Math.abs(s.height-board.height/8)<1).length,
+      visible: pieces.filter(p => p.width>0 && p.height>0 &&
+        p.top>=Math.max(offsetTop,board.top)-1 && p.bottom<=Math.min(offsetTop+height,board.bottom)+1 &&
+        p.left>=Math.max(offsetLeft,board.left)-1 && p.right<=Math.min(offsetLeft+width,board.right)+1).length,
+      overflow: document.documentElement.scrollWidth>innerWidth
+    };
+  })()`);
+  const detail = label + ' ' + JSON.stringify(layout);
+  if (before !== undefined)
+    assert.ok(Math.abs(before - layout.width) < 1, 'Board width changed from ' + before + ' · ' + detail);
+  assert.ok(Math.abs(layout.height - layout.width) < 1, 'Board must be square · ' + detail);
+  assert.equal(layout.visible, 32, 'Every starting piece is visible · ' + detail);
+  assert.equal(layout.squares, 64, 'Even grid · ' + detail);
+  assert.ok(layout.barGap >= 0 && !layout.overflow, 'Board fits alongside evaluation · ' + detail);
+  console.log('PASS ' + label);
+}
+async function testPhoneBoards() {
+  await clean();
+  for (const [width, height, mode, count] of [
+    [320, 568, 'review', 3],
+    [375, 600, 'play', 3],
+    [390, 660, 'review', 3],
+    [360, 640, 'play', 5],
+    [412, 740, 'review', 5],
+    [812, 375, 'review', 3],
+    [844, 390, 'play', 3],
+    [915, 412, 'review', 3],
+  ]) {
+    await size(width, height, true);
+    await tab(mode);
+    await change('pvCount', String(count));
+    const before = await js('$("board").getBoundingClientRect().width');
+    // A user can already be scrolled past the top ranks when tapping the switch.
+    await js('$("liveToggle").scrollIntoView({block:"center"})');
+    await click('liveToggle');
+    await liveLines(count);
+    await checkPhoneBoard(mode + ' at ' + width + '×' + height + ' with ' + count + ' live lines', before);
+    await shot('analysis-' + mode + '-' + width);
+    await click('liveToggle');
+    await check(
+      'switching off preserves the board size',
+      'Math.abs($("board").getBoundingClientRect().width-' + before + ')<1',
+    );
+  }
+  await size(390, 690, true);
+  await tab('play');
+  await js('$("boardSize").value=80; $("boardSize").dispatchEvent(new Event("input"))');
+  const before = await js('$("board").getBoundingClientRect().width');
+  assert.ok(before > 260 && before < 320, 'Phone board size control adjusts the board');
+  await click('liveToggle');
+  await liveLines();
+  await checkPhoneBoard('custom board size during live analysis', before);
+  await size(844, 390, true);
+  await checkPhoneBoard('rotate to landscape during analysis');
+  await size(390, 690, true);
+  await checkPhoneBoard('rotate back to portrait during analysis', before);
+}
 async function testLivePlay() {
   await check('Live Stockfish is optional in Play', '$("liveToggle").offsetWidth && $("livePanel").hidden');
   await moves('e2');
@@ -469,8 +538,13 @@ async function shot(file) {
   const data = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(process.env.SHOT_DIR, file + '.png'), Buffer.from(data.data, 'base64'));
 }
-async function size(width, height) {
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+async function size(width, height, mobile = false) {
+  await send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: mobile ? 2 : 1,
+    mobile,
+  });
   await delay(120);
 }
 // Keep CI deterministic and independent of public API availability and request limits.
@@ -1480,6 +1554,7 @@ try {
   }
   await testStudies();
   await testNewTools();
+  await testPhoneBoards();
   assert.deepEqual(errors, []);
 } catch (error) {
   // The runner may use a different font, scrollbar width or startup timing.
