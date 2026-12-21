@@ -16,6 +16,8 @@ for (const name of [
   'database',
   'positions',
   'game-stats',
+  'openings',
+  'tablebase',
 ]) {
   runInThisContext(readFileSync(new URL('../docs/' + name + '.js', import.meta.url), 'utf8'), {
     filename: name + '.js',
@@ -216,6 +218,44 @@ test('Chess.com requests an archive month from the API and skips non-chess games
   );
 });
 
+test('online searches isolate Chess960 and keep the starting position', async (t) => {
+  const start = Chess960.start(518);
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.includes('lichess.org')) {
+      assert.equal(new URL(url).searchParams.get('perfType'), 'chess960');
+      return new Response(
+        ['chess960', 'standard']
+          .map((variant) => JSON.stringify({ variant, id: variant, initialFen: start, pgn: samplePgn }))
+          .join('\n'),
+      );
+    }
+    return Response.json({
+      games: ['chess', 'chess960'].map((rules) => ({
+        rules,
+        initial_setup: start,
+        pgn: samplePgn,
+        url: 'https://www.chess.com/game/live/101',
+      })),
+    });
+  });
+  const online = await GameDatabase.chesscom('Alice', '2024/03', undefined, true);
+  await GameDatabase.lichess(
+    'Alice',
+    undefined,
+    (batch) => online.push(...batch),
+    undefined,
+    undefined,
+    true,
+  );
+  assert.deepEqual(
+    online.map((g) => g.id),
+    ['chesscom-live-101', 'lichess-chess960'],
+  );
+  for (const game of online) {
+    assert.equal(game.chess960, true);
+    assert.equal(local({ pgn: game.pgn, imported: true }).startFen, start);
+  }
+});
 test('a rate-limited database pauses further requests without blocking other sources', async (t) => {
   const fetcher = t.mock.method(globalThis, 'fetch', async (url) =>
     url.includes('lichess.org') ? new Response('', { status: 429 }) : Response.json({ archives: [] }),
@@ -616,4 +656,180 @@ test('a playable alternative can earn credit in a retry', async () => {
   const engine = { analyze: async () => ({ lines }) };
   assert.ok(await Analysis.acceptable(Rules.start, Rules.move('d2d4'), engine));
   assert.equal(await Analysis.acceptable(Rules.start, Rules.move('f2f3'), engine), false);
+});
+
+test('all 960 Scharnagl starts are distinct, mirrored, legal and reversible', () => {
+  assert.throws(() => Chess960.start(960));
+  assert.throws(() => Chess960.start(-1));
+  assert.throws(() => Chess960.start(2.5));
+  assert.equal(Chess960.start(518), Rules.start.replace('KQkq', 'HAha'));
+  assert.equal(Chess960.start(0).split('/')[0], 'bbqnnrkr');
+  assert.equal(Chess960.start(959).split('/')[0], 'rkrnnqbb');
+  const seen = new Set();
+  for (let n = 0; n < 960; n++) {
+    const fen = Chess960.start(n);
+    const rank = fen.slice(0, 8);
+    assert.match(rank, /r.*k.*r/);
+    assert.equal((rank.lastIndexOf('b') - rank.indexOf('b')) % 2, 1);
+    assert.ok(fen.includes('/' + rank.toUpperCase() + ' '));
+    assert.equal(Rules.position(fen).fen(), fen);
+    assert.equal(Chess960.number(fen), n);
+    assert.equal(Chess960.normalize(fen.replace(/ w \w+ /, ' w KQkq ')), fen);
+    seen.add(fen);
+  }
+  assert.equal(seen.size, 960);
+});
+
+test('Chess960 castles cover swaps, stationary pieces, long king travel and Black move numbers', () => {
+  for (const [setup, uci, after] of [
+    ['5KR1 w G', 'f1g1', '5RK1'],
+    ['6KR w H', 'g1h1', '5RK1'],
+    ['2K2R2 w F', 'c1f1', '5RK1'],
+    ['RK6 w A', 'b1a1', '2KR4'],
+    ['1RK5 w B', 'c1b1', '2KR4'],
+    ['3RK3 w D', 'e1d1', '2KR4'],
+    ['2RK4 w C', 'd1c1', '2KR4'],
+  ]) {
+    const startFen = '4k3/8/8/8/8/8/8/' + setup + ' - 7 21';
+    const session = local({ startFen });
+    const move = play(session, uci);
+    assert.ok(move.kingTo);
+    assert.equal(Rules.uci(move), uci);
+    assert.equal(session.game.fen(), '4k3/8/8/8/8/8/8/' + after + ' b - - 8 21');
+    assert.equal(local({ pgn: session.pgn }).game.fen(), session.game.fen());
+    session.undo();
+    assert.equal(session.game.fen(), startFen);
+    session.redoMove();
+    assert.equal(session.game.history()[0], move.san);
+  }
+  const game = Rules.position('1r3kr1/8/8/8/8/8/8/4K3 b kq - 4 18', true);
+  assert.equal(Rules.uci(game.move('O-O-O')), 'f8b8');
+  assert.equal(game.fen(), '2kr2r1/8/8/8/8/8/8/4K3 w - - 5 19');
+});
+
+test('Chess960 respects check, blocked paths, exposed kings and lost rook rights', () => {
+  for (const fen of [
+    'k7/8/8/8/8/8/8/rRK5 w B',
+    'k4r2/8/8/8/8/8/8/4K2R w H',
+    'k5r1/8/8/8/8/8/8/4K2R w H',
+    'k3r3/8/8/8/8/8/8/4K2R w H',
+    'k7/8/8/8/8/8/8/4KB1R w H',
+  ]) {
+    assert.deepEqual(Rules.position(fen + ' - 0 1').castles(), []);
+  }
+  const game = Rules.position('1r2k3/8/8/8/8/8/8/1R3K1R w HBb - 0 1');
+  assert.equal(game.move('Rxb8+').captured, 'r');
+  assert.equal(game.fen().split(' ')[2], 'H');
+  game.undo();
+  assert.equal(game.fen().split(' ')[2], 'HBb');
+  assert.equal(game.move('Kg1').san, 'Kg1');
+  assert.equal(game.fen().split(' ')[2], 'b');
+  assert.throws(() => Rules.position('4k3/8/8/8/8/8/8/5KR1 w H - 0 1'));
+  assert.throws(() => Rules.position('4k3/8/8/8/8/8/8/5KRR w HG - 0 1'));
+});
+
+test('Chess960 annotations, positions, training and analysis use king-to-rook encoding', () => {
+  const startFen = '4k3/8/8/8/8/8/8/1R3K1R w HB - 0 1';
+  const game = local({
+    imported: true,
+    pgn:
+      '[Variant "Fischer Random"]\n[FEN "' +
+      startFen.replace('HB', 'KQ') +
+      '"]\n\n1. O-O! {Castle} (1. Kg1) *',
+  });
+  assert.equal(game.study.notes.f1h1.text, 'Castle');
+  assert.deepEqual(game.study.lines, [['f1g1']]);
+  assert.equal(Analysis.variation(game.startFen, ['f1h1']), 'O-O');
+  const copy = local({ imported: true, pgn: Notation.exportGame(game) });
+  assert.deepEqual(copy.study, game.study);
+  const target = PositionSearch.key(game.game);
+  assert.equal(PositionSearch.find(startFen, game.moves, target), 1);
+  const moves = PositionSearch.moveTable(PositionSearch.parse(startFen));
+  assert.notEqual(moves.code('Kg1'), moves.code('O-O'));
+  assert.equal(moves.names.get(moves.code('O-O')), 'O-O');
+  const history = Array.from({ length: 3 }, () => ({
+    mode: 'computer',
+    level: 2,
+    end: { result: '1-0' },
+    color: 'w',
+    chess960: true,
+  }));
+  assert.equal(Rules.adapt(2, history), 2);
+  assert.equal(Rules.adapt(2, history, true), 3);
+});
+
+test('the opening explorer counts the selected side, dates and observed replies', () => {
+  const cache = new Map();
+  const rows = ['e5', 'e5', 'c5'].map((reply) =>
+    OpeningBook.parse({ pgn: samplePgn.replace('e5', reply), side: 'b', date: '2025-08-01' }, cache),
+  );
+  assert.equal(OpeningBook.record(rows).losses, 3);
+  assert.equal(OpeningBook.record(rows).score, '0.0%');
+  assert.deepEqual(
+    OpeningBook.group(rows, (r) => r.san[1]).map(([name, g]) => [name, g.length]),
+    [
+      ['e5', 2],
+      ['c5', 1],
+    ],
+  );
+  const moves = [Rules.move('e2e4')];
+  assert.equal(
+    OpeningBook.reply({ rows }, moves, () => 0.6),
+    'e7e5',
+  );
+  assert.equal(
+    OpeningBook.reply({ rows }, moves, () => 0.9),
+    'c7c5',
+  );
+  assert.equal(OpeningBook.reply({ rows }, [Rules.move('d2d4')]), undefined);
+  assert.equal(OpeningBook.recent(rows[0], new Date('2026-08-01')), true);
+  assert.equal(OpeningBook.recent(rows[0], new Date('2026-08-02')), false);
+  assert.equal(OpeningBook.parse({ pgn: samplePgn.replace('e5', 'Qe1'), side: 'w' }, cache), undefined);
+});
+
+test('tablebase results use the mover’s perspective and reject incomplete lists', () => {
+  assert.equal(Tablebase.supported(Rules.start), false);
+  assert.equal(Tablebase.supported('4k3/8/8/8/8/8/8/4K2R w K - 0 1'), false);
+  assert.equal(Tablebase.supported(black), true);
+  const moves = Rules.board(black)
+    .moves({ verbose: true })
+    .map((m, i) => ({
+      uci: Rules.uci(m),
+      category: ['loss', 'win', 'draw', 'blessed-loss', 'cursed-win', 'unknown'][i % 6],
+    }));
+  const groups = Tablebase.classify(black, { moves });
+  assert.equal(groups.get('Win')[0].uci, moves[0].uci);
+  assert.equal(groups.get('Loss')[0].uci, moves[1].uci);
+  assert.equal(groups.get('Draw · cursed win')[0].uci, moves[3].uci);
+  assert.equal(groups.get('Draw · blessed loss')[0].uci, moves[4].uci);
+  assert.throws(() => Tablebase.classify(black, { moves: moves.slice(1) }));
+});
+
+test('review flags only engine-confirmed offers and scores each phase by side', async () => {
+  const game = local({ startFen: '4k3/p4p2/8/6N1/8/8/8/4K3 w - - 0 1' });
+  play(game, 'g5f7');
+  const review = (gap) =>
+    Analysis.review(
+      game,
+      {
+        analyze: async (fen, depth, pv) => {
+          const turn = fen.split(' ')[1];
+          const lines = [{ score: turn === 'w' ? 80 : -80, pv: [turn === 'w' ? 'g5f7' : 'e8f7'] }];
+          if (pv === 2) lines.push({ score: 80 - gap, pv: ['g5h3'] });
+          return { lines };
+        },
+      },
+      () => {},
+    );
+  const report = await review(160);
+  assert.equal(report.rows[0].brilliant, true);
+  assert.equal((await review(20)).rows[0].brilliant, false);
+  assert.deepEqual(
+    Analysis.phaseAccuracy(report.rows).map((r) => [r.white, r.black]),
+    [
+      [null, null],
+      [null, null],
+      [100, null],
+    ],
+  );
 });

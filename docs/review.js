@@ -97,7 +97,10 @@ class Review {
         : source.imported
           ? GameDatabase.title(new Map(source.tags)) || 'Imported game'
           : 'Saved game';
-    if(source.chess960)$('reviewTitle').textContent+=' · Chess960'+(Chess960.number(source.startFen)===undefined?'':' #'+Chess960.number(source.startFen));
+    if (source.chess960)
+      $('reviewTitle').textContent +=
+        ' · Chess960' +
+        (Chess960.number(source.startFen) === undefined ? '' : ' #' + Chess960.number(source.startFen));
     $('reviewIntro').textContent = source.moves.length
       ? 'Select a move to explore the position before it. Your game stays unchanged.'
       : 'Try a move on the board or import a game in Games.';
@@ -216,7 +219,7 @@ class Review {
       );
       if (row) {
         const cls = row.loss === null ? '' : row.loss < 80 ? 'best' : row.grade.toLowerCase();
-        head.append(element('span', 'classification ' + cls, row.brilliant?'Brilliant?':row.grade));
+        head.append(element('span', 'classification ' + cls, row.brilliant ? 'Brilliant?' : row.grade));
       }
       btn.append(head);
       if (row) {
@@ -254,27 +257,31 @@ class Review {
       metric(Analysis.format(report.scores.at(-1)), 'Final eval'),
     );
   }
-  highlights(report){
-    const grid=$('phaseAccuracy');
+  highlights(report) {
+    const grid = $('phaseAccuracy');
     grid.replaceChildren();
-    for(const label of ['Accuracy','White','Black'])grid.append(element('strong','',label));
-    for(const phase of Analysis.phaseAccuracy(report.rows)){
-      grid.append(element('span','',phase.name),element('span','',accuracyLabel(phase.white)),element('span','',accuracyLabel(phase.black)));
+    for (const label of ['Accuracy', 'White', 'Black']) grid.append(element('strong', '', label));
+    for (const phase of Analysis.phaseAccuracy(report.rows)) {
+      grid.append(
+        element('span', '', phase.name),
+        element('span', '', accuracyLabel(phase.white)),
+        element('span', '', accuracyLabel(phase.black)),
+      );
     }
-    const list=$('highlights');
+    const list = $('highlights');
     list.replaceChildren();
-    const moves=report.rows.map((row,i)=>({...row,i}));
-    for(const [label,rows] of [
-      ['Brilliant candidates',moves.filter(r=>r.brilliant)],
-      ['Turning points',moves.filter(r=>r.turning)],
-      ['Tactical opportunities',moves.filter(r=>/^(Missed|Allowed) /.test(r.theme))],
-    ]){
-      list.append(element('strong','',label+' · '+rows.length));
-      for(const r of rows){
-        const scores=Analysis.format(report.scores[r.i])+' → '+Analysis.format(report.scores[r.i+1]);
-        const reason=r.brilliant?'Material offer':r.tactic?r.theme:r.grade;
-        const text=Rules.number(r.fen,r.move.color)+r.move.san+' · '+reason+' · '+scores;
-        list.append(button(text,()=>this.select(r.i)));
+    const moves = report.rows.map((row, i) => ({ ...row, i }));
+    for (const [label, rows] of [
+      ['Brilliant candidates', moves.filter((r) => r.brilliant)],
+      ['Turning points', moves.filter((r) => r.turning)],
+      ['Tactical opportunities', moves.filter((r) => /^(Missed|Allowed) /.test(r.theme))],
+    ]) {
+      list.append(element('strong', '', label + ' · ' + rows.length));
+      for (const r of rows) {
+        const scores = Analysis.format(report.scores[r.i]) + ' → ' + Analysis.format(report.scores[r.i + 1]);
+        const reason = r.brilliant ? 'Material offer' : r.tactic ? r.theme : r.grade;
+        const text = Rules.number(r.fen, r.move.color) + r.move.san + ' · ' + reason + ' · ' + scores;
+        list.append(button(text, () => this.select(r.i)));
       }
     }
   }
@@ -356,7 +363,7 @@ class Review {
     $('analyzeGame').hidden = this.busy;
     $('analyzeGame').textContent = this.report ? 'Analyze again' : 'Analyze this game';
     $('stopReview').hidden = !this.busy;
-    $('advancedReport').hidden=$('analysis-summary').hidden = !this.report || this.retry;
+    $('advancedReport').hidden = $('analysis-summary').hidden = !this.report || this.retry;
     $('reviewChoice').hidden = !this.report;
     $('reviewFeedback').textContent =
       this.feedback ||

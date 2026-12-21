@@ -83,7 +83,7 @@ const Library = (() => {
     if (
       !session.moves.length &&
       !session.end &&
-      session.startFen === Rules.start &&
+      (session.startFen === Rules.start || (session.chess960 && Chess960.isStart(session.startFen))) &&
       !session.study?.lines.length &&
       !Object.keys(session.study?.notes || {}).length
     )
@@ -111,24 +111,29 @@ const Library = (() => {
         id: session.id,
         accuracy: Analysis.accuracy(relevant),
         counts,
-        openingMistakes:report.rows.slice(0,20).flatMap((r,i)=>r.loss>=80?[{i,theme:r.theme,best:r.best}]:[]),
+        openingMistakes: report.rows
+          .slice(0, 20)
+          .flatMap((r, i) => (r.loss >= 80 ? [{ i, theme: r.theme, best: r.best }] : [])),
         plies: relevant.length,
         date: new Date().toISOString(),
         mode: session.mode,
         imported: session.imported,
-        chess960:session.chess960,
+        chess960: session.chess960,
       },
       100,
     );
     const exercises = list('drills');
     for (const row of mistakes.sort((a, b) => b.loss - a.loss).slice(0, 3)) {
       if (!row.best || !row.verified) continue;
-      const id = (session.imported ? 'study-' : 'retry-') + row.fen.split(' ').slice(0, 4).join(' ');
+      const id =
+        (session.chess960 ? '960-' : '') +
+        (session.imported ? 'study-' : 'retry-') +
+        row.fen.split(' ').slice(0, 4).join(' ');
       if (exercises.some((item) => item.id === id)) continue;
       exercises.unshift({
         id,
         imported: session.imported,
-        chess960:session.chess960,
+        chess960: session.chess960,
         sourceId: session.id,
         fen: row.fen,
         title: row.theme,

@@ -100,7 +100,12 @@ function renderGames(limit = 40) {
         element(
           'span',
           '',
-          (saved.chess960?'Chess960 · ':'')+label + ' · ' + saved.plies + ' half-moves' + (saved.parentId ? ' · Branch' : ''),
+          (saved.chess960 ? 'Chess960 · ' : '') +
+            label +
+            ' · ' +
+            saved.plies +
+            ' half-moves' +
+            (saved.parentId ? ' · Branch' : ''),
         ),
         folder,
         actions,
@@ -141,8 +146,8 @@ function renderGames(limit = 40) {
 }
 function renderProgress() {
   const log = $('progressBody');
-  const variant=$('progressVariant').value==='chess960';
-  const records=key=>Library.list(key).filter(item=>!!item.chess960===variant);
+  const variant = $('progressVariant').value === 'chess960';
+  const records = (key) => Library.list(key).filter((item) => !!item.chess960 === variant);
   const stats = records('stats').filter((s) => !s.imported);
   const drills = records('drills').filter((d) => !d.imported);
   const due = drills.filter((d) => d.due <= Date.now()).length;
@@ -160,7 +165,7 @@ function renderProgress() {
       metric(set.filter((item) => practice.solved.has(item.id)).length + '/' + set.length, label),
     );
   }
-  counters.hidden=variant;
+  counters.hidden = variant;
   log.append(
     counters,
     element('h3', '', 'Computer games'),
@@ -223,7 +228,9 @@ function renderProgress() {
     ),
   );
   $('practiceMistakes').disabled = !drills.length;
-  const training = Object.entries(Library.read('training', {})).filter(([name])=>name.startsWith('Chess960 · ')===variant);
+  const training = Object.entries(Library.read('training', {})).filter(
+    ([name]) => name.startsWith('Chess960 · ') === variant,
+  );
   if (training.length) {
     log.append(
       element('h3', '', 'First move accuracy'),
@@ -278,6 +285,7 @@ function bindLibrary() {
   };
   $('downloadCurrent').onclick = () => downloadGame(Notation.exportGame(session), session.id);
   $('practiceMistakes').onclick = () => {
+    practice.personalVariant = $('progressVariant').value === 'chess960';
     practice.mode = 'personal';
     practice.index = 0;
     switchTab('puzzles');

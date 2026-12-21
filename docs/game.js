@@ -138,7 +138,7 @@ const Rules = (() => {
     if (chess960(headers) && !headers.has('FEN')) throw Error('Chess960 requires a starting FEN.');
     const fen = headers.get('FEN') || fallback;
     variant = variant || chess960(headers) || Chess960.fileRights(fen);
-    const game = position(fen,variant);
+    const game = position(fen, variant);
     const startFen = game.fen();
     const moves = [];
     const keys = [positionKey(game)];
@@ -153,8 +153,8 @@ const Rules = (() => {
       throw Error('The PGN result conflicts with the final position.');
     if (!end && result !== '*') end = { result, reason: 'Recorded result' };
     const tags = [...headers].filter(([name]) => !['Result', 'SetUp', 'FEN'].includes(name));
-    if(variant&&!headers.has('Variant'))tags.push(['Variant','Chess960']);
-    return { game, startFen, moves, end, tags, keys, chess960:variant };
+    if (variant && !headers.has('Variant')) tags.push(['Variant', 'Chess960']);
+    return { game, startFen, moves, end, tags, keys, chess960: variant };
   }
 
   function timeline(startFen, moves, claimFinal = true) {
@@ -179,9 +179,11 @@ const Rules = (() => {
     }
     return positions;
   }
-  function adapt(level, history, variant=false) {
+  function adapt(level, history, variant = false) {
     const recent = history
-      .filter((r) => r.mode === 'computer' && r.level === level && r.end && !r.imported && !!r.chess960===variant)
+      .filter(
+        (r) => r.mode === 'computer' && r.level === level && r.end && !r.imported && !!r.chess960 === variant,
+      )
       .slice(0, 3);
     if (recent.length < 3) return level;
     const points = recent.reduce(
@@ -215,8 +217,12 @@ const Rules = (() => {
 
 class GameSession {
   constructor(data = {}) {
-    Object.assign(this, Rules.parse(data.pgn || '', data.startFen || Rules.start, data.imported, data.chess960));
-    this.fixedStart=this.chess960 && Chess960.number(this.startFen)===data.fixedStart?data.fixedStart:undefined;
+    Object.assign(
+      this,
+      Rules.parse(data.pgn || '', data.startFen || Rules.start, data.imported, data.chess960),
+    );
+    this.fixedStart =
+      this.chess960 && Chess960.number(this.startFen) === data.fixedStart ? data.fixedStart : undefined;
     this.id = data.id || GameSession.newId();
     this.parentId = data.parentId;
     this.collection = data.collection || '';
@@ -266,8 +272,8 @@ class GameSession {
       level: this.level,
       personality: this.personality,
       time: this.time,
-      chess960:this.chess960,
-      fixedStart:this.fixedStart,
+      chess960: this.chess960,
+      fixedStart: this.fixedStart,
     };
   }
   get pgn() {
@@ -275,7 +281,8 @@ class GameSession {
     // Keep the live chess.js headers untouched so takebacks cannot leave a stale result.
     const tags = this.tags.map(([key, value]) => '[' + key + ' "' + value + '"]');
     tags.push('[Result "' + result + '"]');
-    if (this.chess960 || this.startFen !== Rules.start) tags.push('[SetUp "1"]', '[FEN "' + this.startFen + '"]');
+    if (this.chess960 || this.startFen !== Rules.start)
+      tags.push('[SetUp "1"]', '[FEN "' + this.startFen + '"]');
     const notation = [];
     let n = Number(this.startFen.split(' ')[5]);
     for (const [i, m] of this.moves.entries()) {

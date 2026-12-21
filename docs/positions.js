@@ -2,10 +2,10 @@
 // the side to move has a legal capture there.
 const PositionSearch = (() => {
   const key = Rules.positionKey;
-  function readBoard(text,variant=false) {
+  function readBoard(text, variant = false) {
     let fen = text.trim();
     if (fen.split(/\s+/).length === 4) fen += ' 0 1';
-    return Rules.position(fen,variant);
+    return Rules.position(fen, variant);
   }
   function parse(text) {
     return key(readBoard(text));

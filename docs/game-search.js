@@ -84,8 +84,8 @@ class GameResults {
   constructor(search, runSearch) {
     this.explore = search.explore;
     this.cacheKey = search.source + '-' + (search.player || '').toLowerCase();
-    this.chess960=search.filters.variantFilter==='chess960';
-    if(this.chess960)this.cacheKey+='/960';
+    this.chess960 = search.filters.variantFilter === 'chess960';
+    if (this.chess960) this.cacheKey += '/960';
     this.refresh = search.refresh;
     this.cacheGeneration = cacheGeneration;
     const { source, label, player, archive, issue, filters } = search;
@@ -220,7 +220,8 @@ class GameResults {
         this.render();
       },
       this.until,
-      activity,this.chess960,
+      activity,
+      this.chess960,
     );
     signal.throwIfAborted();
     if (Vault.available && this.cacheGeneration === cacheGeneration) {
@@ -248,7 +249,9 @@ class GameResults {
       const month = this.month.value || this.remaining[0];
       this.render();
       activity();
-      const games = await this.cached(month, () => GameDatabase.chesscom(this.player, month, signal,this.chess960));
+      const games = await this.cached(month, () =>
+        GameDatabase.chesscom(this.player, month, signal, this.chess960),
+      );
       activity(false);
       const reorder = this.games.at(-1)?.month < month;
       await this.addOnline(games);
@@ -266,7 +269,7 @@ class GameResults {
     const first = this.games.length;
     this.checked += games.length;
     const candidates = games.filter((game) => {
-      if(!!game.chess960!==this.chess960)return false;
+      if (!!game.chess960 !== this.chess960) return false;
       game.side = GameDatabase.playerSide(game, this.player, this.source);
       return (
         PositionSearch.accepts(game, this.filters) &&
@@ -385,7 +388,14 @@ class GameResults {
 
   showStats(stats) {
     const partial = (this.loading || !!this.error || this.stopped) && !this.extraKeys;
-    renderGameStats(this.summary, stats, partial, this.chess960&&!this.filters.position?null:this.moveTable, this.filters.position, this.explore);
+    renderGameStats(
+      this.summary,
+      stats,
+      partial,
+      this.chess960 && !this.filters.position ? null : this.moveTable,
+      this.filters.position,
+      this.explore,
+    );
   }
 
   async load(olderFrom = 0) {
@@ -420,7 +430,8 @@ class GameResults {
           throw Error(
             'This file lacks position, rating and color data. Rebuild it with python3 tools/update_twic.py and reopen it.',
           );
-        if(this.filters.variantFilter&&!this.archive.index.chess960)throw Error('Rebuild this TWIC file with python3 tools/export_twic.py for variant searches.');
+        if (this.filters.variantFilter && !this.archive.index.chess960)
+          throw Error('Rebuild this TWIC file with python3 tools/export_twic.py for variant searches.');
         if (this.chess960 || position || (!this.player && !this.issue)) {
           await this.loadMatches();
           return;
@@ -429,7 +440,7 @@ class GameResults {
         this.games = [];
         for (const game of results.games) {
           signal.throwIfAborted();
-          if(this.filters.variantFilter==='standard'&&game.chess960)continue;
+          if (this.filters.variantFilter === 'standard' && game.chess960) continue;
           if (!PositionSearch.accepts(game, this.filters) || !GameDatabase.matches(game, this.filters))
             continue;
           if (this.filters.minMoves || this.filters.maxMoves) {
@@ -595,22 +606,32 @@ function bindFilters() {
   const fields = $('gameFilters');
   const fen = $('positionFen');
   const feedback = $('filterFeedback');
-  const variant=$('variantFilter');
-  variant.oninput=()=>$('filter960').hidden=variant.value!=='chess960';
-  $('useNumber').onclick=()=>{
-    if(!$('searchNumber').value||!$('searchNumber').reportValidity()){
-      feedback.textContent='Enter a number from 0 to 959.';
+  const variant = $('variantFilter');
+  variant.oninput = () => {
+    const chess960 = variant.value === 'chess960';
+    $('filter960').hidden = !chess960;
+    $('searchNumber').disabled = !chess960;
+  };
+  variant.onchange = () => {
+    variant.oninput();
+    if (variant.value !== 'chess960' && Chess960.fileRights(fen.value.trim())) fen.value = '';
+    if (tab === 'games') refreshLiveAnalysis();
+  };
+  variant.oninput();
+  $('useNumber').onclick = () => {
+    if (!$('searchNumber').value || !$('searchNumber').reportValidity()) {
+      feedback.textContent = 'Enter a number from 0 to 959.';
       return;
     }
-    fen.value=Chess960.start($('searchNumber').valueAsNumber);
-    fen.dispatchEvent(new Event('input',{bubbles:true}));
+    fen.value = Chess960.start($('searchNumber').valueAsNumber);
+    fen.dispatchEvent(new Event('input', { bubbles: true }));
   };
   function setBoard(board) {
     if (!board) {
       feedback.textContent = 'Open a game in Review first.';
       return;
     }
-    variant.value=(board===session.game?session:review.source).chess960?'chess960':'';
+    variant.value = (board === session.game ? session : review.source).chess960 ? 'chess960' : '';
     variant.oninput();
     fen.value = board.fen();
     fen.dispatchEvent(new Event('input', { bubbles: true }));
@@ -647,12 +668,14 @@ function bindFilters() {
         throw Error('From must precede Through.');
       if (extra.minMoves && extra.maxMoves && Number(extra.minMoves) > Number(extra.maxMoves))
         throw Error('Minimum moves exceeds maximum.');
-      if(Chess960.fileRights(fen.value.trim().replace(/\s+/g,' ')))variant.value='chess960';
+      if (Chess960.fileRights(fen.value.trim().replace(/\s+/g, ' '))) variant.value = 'chess960';
       variant.oninput();
       return {
         ...extra,
-        variantFilter:variant.value,
-        position:fen.value.trim()?PositionSearch.key(PositionSearch.readBoard(fen.value,variant.value==='chess960')):'',
+        variantFilter: variant.value,
+        position: fen.value.trim()
+          ? PositionSearch.key(PositionSearch.readBoard(fen.value, variant.value === 'chess960'))
+          : '',
         side: $('playerSide').value,
         result: $('gameOutcome').value,
         white: rating('white'),
@@ -670,8 +693,9 @@ function showFilters({ position, variantFilter, side, result, white, black, ...e
   const summary = $('searchSummary');
   summary.replaceChildren();
   const labels = element('div', '');
-  if(variantFilter)labels.append(element('strong','',variantFilter==='chess960'?'Chess960 · ':'Standard chess · '));
-  if(!position&&variantFilter==='chess960')labels.append('All starting layouts');
+  if (variantFilter)
+    labels.append(element('strong', '', variantFilter === 'chess960' ? 'Chess960 · ' : 'Standard chess · '));
+  if (!position && variantFilter === 'chess960') labels.append('All starting layouts');
   else {
     const board = position ? Rules.board(position + ' 0 1') : new Chess();
     summary.append(positionPreview(board));
@@ -703,7 +727,7 @@ function bindGameSearch() {
   const twic = bindTwic();
   const readFilters = bindFilters();
   let results, currentSearch;
-  const resetBook=bindPreparation(()=>results);
+  const resetBook = bindPreparation(() => results);
   let refresh = false;
   bindSearchTools(
     () => results,
@@ -719,7 +743,7 @@ function bindGameSearch() {
   function explorer(search) {
     const { trail, index } = search;
     const controls = $('explorer');
-    controls.hidden=search.filters.variantFilter==='chess960'&&!search.filters.position;
+    controls.hidden = search.filters.variantFilter === 'chess960' && !search.filters.position;
     function jump(i) {
       search.index = i;
       search.filters = { ...search.filters, position: trail[i].position };
@@ -834,7 +858,9 @@ function bindGameSearch() {
       {
         label: 'Start',
         position: filters.position,
-        fen: filters.position ? PositionSearch.readBoard($('positionFen').value,filters.variantFilter==='chess960').fen() : '',
+        fen: filters.position
+          ? PositionSearch.readBoard($('positionFen').value, filters.variantFilter === 'chess960').fen()
+          : '',
       },
     ];
     runSearch(search);
@@ -890,6 +916,7 @@ function bindSearchTools(current, refresh, updateSource) {
     if (!panel) return;
     panel.open = true;
     updateSource(panel);
+    $('clearFilters').click();
     for (const el of $('gameSearch').querySelectorAll('input:not([type=file]),select'))
       if (Object.hasOwn(entry.values, el.id)) {
         el.value = entry.values[el.id];

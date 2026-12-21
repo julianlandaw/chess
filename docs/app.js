@@ -185,10 +185,23 @@ function refreshLiveAnalysis() {
   if (tab === 'review') return review.render();
   if (!liveStockfish.enabled || document.hidden) return;
   const searching = !$('onlineGames').hidden && $('searchResults').childElementCount;
+  if (
+    tab === 'games' &&
+    searching &&
+    $('variantFilter').value === 'chess960' &&
+    !$('positionFen').value.trim()
+  ) {
+    liveStockfish.release();
+    $('liveStatus').textContent = 'Choose a Chess960 starting number or paste a position to analyze.';
+    return;
+  }
   if (tab === 'games' && ($('positionFen').value.trim() || searching)) {
     let game;
     try {
-      game = PositionSearch.readBoard($('positionFen').value.trim() || Rules.start,$('variantFilter').value==='chess960');
+      game = PositionSearch.readBoard(
+        $('positionFen').value.trim() || Rules.start,
+        $('variantFilter').value === 'chess960',
+      );
     } catch (error) {
       liveStockfish.release();
       $('liveStatus').textContent = 'Position filter · ' + error.message;
@@ -224,11 +237,18 @@ function showBoard(
   } = {},
 ) {
   board.show(game, { flipped: flip, practice: tab === 'puzzles', last, hint, animate });
-  Tablebase.refresh(game,finished);
-  $('positionTools').hidden=!['play','review'].includes(tab);
-  const castles = canPlay() && !finished && (tab==='play'||tab==='review') ? game.castles?.() || [] : [];
-  $('castles').hidden=!castles.length;
-  $('castles').replaceChildren(...castles.map(({move})=>button(move.san+' · King '+move.kingTo+' · Rook '+move.rookTo,()=>playInput(Rules.move(Rules.uci(move))))));
+  Tablebase.refresh(game, finished);
+  $('positionTools').hidden = !['play', 'review'].includes(tab);
+  const castles =
+    canPlay() && !finished && (tab === 'play' || tab === 'review') ? game.castles?.() || [] : [];
+  $('castles').hidden = !castles.length;
+  $('castles').replaceChildren(
+    ...castles.map(({ move }) =>
+      button(move.san + ' · King ' + move.kingTo + ' · Rook ' + move.rookTo, () =>
+        playInput({ from: move.from, to: move.to }),
+      ),
+    ),
+  );
   $('board-group').classList.toggle('flipped', flip);
   $('board-message').hidden = !message;
   $('board-message').textContent = message;
@@ -259,7 +279,12 @@ function renderSidebar() {
     turn = Rules.color(game.turn());
   const locked = moves.length > 0 && !(cpu && moves.length === 1 && moves[0].color !== session.color);
   $('header-mode').textContent = cpu ? 'Computer game · Local engine' : 'Two-player practice · Offline';
-  if(session.preparation)$('header-mode').textContent='Preparation · '+session.preparation.name+' · '+(session.preparation.out?'Stockfish':'Recorded lines');
+  if (session.preparation)
+    $('header-mode').textContent =
+      'Preparation · ' +
+      session.preparation.name +
+      ' · ' +
+      (session.preparation.out ? 'Stockfish' : 'Recorded lines');
   $('status').textContent = end
     ? end.reason
     : paused
@@ -381,20 +406,21 @@ function submit(input, computer = false) {
 }
 async function maybeComputerMove(animate = false) {
   if (tab !== 'play' || document.hidden || !session.computerTurn || session.paused || engineBusy) return;
-  if(session.preparation&&!session.preparation.out){
-    const move=OpeningBook.reply(session.preparation,session.moves);
-    if(move){
-      const token=++turnToken;
-      engineBusy=true;
+  if (session.preparation) {
+    const move = OpeningBook.reply(session.preparation, session.moves);
+    if (move) {
+      session.preparation.out = false;
+      const token = ++turnToken;
+      engineBusy = true;
       renderGame(animate);
-      $('status').textContent='Choosing a recorded reply';
-      await new Promise(resolve=>setTimeout(resolve,380));
-      if(token!==turnToken)return;
-      engineBusy=false;
-      submit(Rules.move(move),true);
+      $('status').textContent = 'Choosing a recorded reply';
+      await new Promise((resolve) => setTimeout(resolve, 380));
+      if (token !== turnToken) return;
+      engineBusy = false;
+      submit(Rules.move(move), true);
       return;
     }
-    session.preparation.out=true;
+    session.preparation.out = true;
   }
   if (engine.failed) {
     session.paused = true;
@@ -437,11 +463,18 @@ async function maybeComputerMove(animate = false) {
     renderGame();
   }
 }
-function syncSettings() {
-  $('variant').value=session.chess960?'chess960':'standard';
-  $('variantSummary').textContent=session.chess960?'Chess960 · '+(Chess960.number(session.startFen)===undefined?'Custom position':'#'+Chess960.number(session.startFen)):'Standard chess · Change variant';
-  $('startNumber').value=session.fixedStart??'';
-  previewVariant();
+function syncSettings(keepNextVariant = false) {
+  if (!keepNextVariant) {
+    $('variant').value = session.chess960 ? 'chess960' : 'standard';
+    $('variantSummary').textContent = session.chess960
+      ? 'Chess960 · ' +
+        (Chess960.number(session.startFen) === undefined
+          ? 'Custom position'
+          : '#' + Chess960.number(session.startFen))
+      : 'Standard chess · Choose Chess960';
+    $('startNumber').value = session.fixedStart ?? '';
+    previewVariant();
+  }
   $('opponentMode').value = session.mode;
   $('humanColor').value = session.color;
   const control = $('timeControl');
@@ -457,7 +490,7 @@ function syncSettings() {
   $('personality').value = session.personality;
   $('engineLevel').value = session.level;
 }
-function replaceGame(next) {
+function replaceGame(next, keepNextVariant = false) {
   if (tab === 'play') pauseClock();
   if (next.id === session.id && next.pgn !== session.pgn) session.branch();
   if (next.id !== session.id) Library.archive(session);
@@ -467,26 +500,30 @@ function replaceGame(next) {
     flipped = session.color === 'b';
     Library.write('flip', flipped);
   }
-  syncSettings();
+  syncSettings(keepNextVariant);
   save();
   if (session.end) Library.archive(session);
   switchTab('play');
 }
 function newGame() {
-  const options = { ...session.options, chess960:$('variant').value==='chess960',fixedStart:undefined };
-  if(options.chess960){
-    if(!$('startNumber').reportValidity())return;
-    options.fixedStart=$('startNumber').value===''?undefined:$('startNumber').valueAsNumber;
-    options.startFen=Chess960.start(options.fixedStart??Math.floor(Math.random()*960));
+  const options = { ...session.options, chess960: $('variant').value === 'chess960', fixedStart: undefined };
+  if (options.chess960) {
+    if (!$('startNumber').validity.valid) {
+      $('variantSetup').open = true;
+      $('startNumber').reportValidity();
+      return;
+    }
+    options.fixedStart = $('startNumber').value === '' ? undefined : $('startNumber').valueAsNumber;
+    options.startFen = Chess960.start(options.fixedStart ?? Math.floor(Math.random() * 960));
   }
   if (preferences.adaptive && options.mode === 'computer')
-    options.level = Rules.adapt(options.level, Library.list('games'),options.chess960);
+    options.level = Rules.adapt(options.level, Library.list('games'), options.chess960);
   replaceGame(new GameSession(options));
 }
 function loadFenPosition() {
   try {
-    const chess960=$('variant').value==='chess960';
-    const game = Rules.position($('fenInput').value,chess960);
+    const chess960 = $('variant').value === 'chess960';
+    const game = Rules.position($('fenInput').value, chess960);
     replaceGame(new GameSession({ ...session.options, chess960, startFen: game.fen() }));
     $('fenFeedback').textContent = 'Position loaded.';
   } catch (err) {
@@ -658,7 +695,7 @@ $('personality').onchange = () => {
 };
 function setTimeControl(time) {
   if (time !== session.time)
-    replaceGame(new GameSession({ ...session.options, time, startFen: session.startFen }));
+    replaceGame(new GameSession({ ...session.options, time, startFen: session.startFen }), true);
 }
 $('timeControl').onchange = () => {
   const time = $('timeControl').value;
@@ -700,6 +737,7 @@ for (const [id, key] of [
         [key]: $(id).value,
         startFen: session.startFen,
       }),
+      true,
     );
 }
 $('boardSize').oninput = () => updateBoardSize($('boardSize').value);
@@ -750,7 +788,7 @@ async function startApp() {
   await Vault.init();
   initStudy();
   initPositionTools();
-  $('progressVariant').onchange=renderProgress;
+  $('progressVariant').onchange = renderProgress;
   bindPreferences();
   syncSettings();
   bindLibrary();

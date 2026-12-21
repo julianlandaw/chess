@@ -20,8 +20,10 @@ onmessage = ({ data: { games, target } }) => {
   for (let i = 0; i < games.length; i++) {
     try {
       const { headers, words } = Rules.mainline(games[i]);
-      const start = Rules.chess960(headers)?Chess960.normalize(headers.get('FEN')):headers.get('FEN')||Rules.start;
-      const ply = PositionSearch.find(start,words,target);
+      const start = Rules.chess960(headers)
+        ? Chess960.normalize(headers.get('FEN'))
+        : headers.get('FEN') || Rules.start;
+      const ply = PositionSearch.find(start, words, target);
       if (ply >= 0) postMessage({ i, ply, nextMove: moves.code(words[ply]) });
     } catch {
       // A malformed record cannot be used to establish a position.

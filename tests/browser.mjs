@@ -935,11 +935,12 @@ async function testTwic() {
   await click('searchGames');
   await until('$("twicResults").textContent.includes("of 65 games")');
   await js('document.querySelector("#twicResults article button").click()');
-  await until('document.querySelector("#twicResults .result-error button")');
+  await until('tab==="review"');
   await check(
-    'offer original PGN for unsupported variants',
-    'tab==="games" && $("twicResults").textContent.includes("Chess960")',
+    'open a tagged TWIC Chess960 game with X-FEN',
+    'review.source.chess960 && review.source.startFen===Chess960.start(0) && review.source.moves[2].san==="Nd3"',
   );
+  await tab('games');
   await js(
     'const pageJump=$("twicResults").querySelector(".twic-page");pageJump.value="13";pageJump.dispatchEvent(new Event("change"))',
   );
@@ -955,6 +956,35 @@ async function testTwic() {
   await js('downloadGame=window.originalDownload;void 0');
   await change('twicIssue', '');
   await js('$("gameFilters").open=true');
+  await change('variantFilter', 'chess960');
+  await change('searchNumber', '0');
+  await click('useNumber');
+  await click('searchGames');
+  await until('document.querySelector(".stats-total")?.textContent==="1 game"');
+  await checkNextMoves('Chess960 position search starts with the selected layout', [
+    ['e4', '1', '100.0%', '1', '0', '0'],
+  ]);
+  await js('document.querySelector(".explore-move").click()');
+  await until('document.querySelector(".stats-total")?.textContent==="1 game"');
+  await checkNextMoves('Chess960 explorer follows legal replies', [['e5', '1', '100.0%', '1', '0', '0']]);
+  await click('clearFilters');
+  await change('twicName', '12345');
+  await click('searchGames');
+  await until(
+    '!$("exportResults").disabled && document.querySelector(".stats-total")?.textContent==="66 games"',
+  );
+  await js('$("preparation").open=true');
+  await click('buildBook');
+  await until('!$("bookResults").hidden');
+  await change('bookSide', 'w');
+  await check(
+    'build opening explorer from TWIC player with spelling changes',
+    '$("bookMoves").textContent.includes("64 games") && $("bookStart").options.length===2',
+  );
+  await change('bookSide', 'b');
+  await check('player as Black has separate results', '$("bookMoves").textContent.includes("1 L")');
+  await js('$("preparation").open=false');
+  await change('twicName', '');
   await change('blackMin', '2300');
   await click('searchGames');
   await until('$("twicResults").textContent.includes("of 66 games")');
@@ -1177,6 +1207,10 @@ try {
   await check(
     'Fool’s mate grading',
     'review.report?.rows[3].grade==="Best" && review.report.rows[2].grade==="Blunder"',
+  );
+  await check(
+    'review has phase accuracy and a decisive turning point',
+    '!$("advancedReport").hidden && $("phaseAccuracy").textContent.includes("Opening") && review.report.rows[2].turning && $("highlights").querySelector("button")',
   );
   await check('graph and evaluation bar', 'document.querySelector("#evalGraph svg") && !$("evalBar").hidden');
   await check(
@@ -1445,6 +1479,7 @@ try {
     await shot('mobile-' + name);
   }
   await testStudies();
+  await testNewTools();
   assert.deepEqual(errors, []);
 } catch (error) {
   // The runner may use a different font, scrollbar width or startup timing.
@@ -1457,7 +1492,7 @@ try {
     viewport: [innerWidth, innerHeight], scrollWidth: document.documentElement.scrollWidth,
     bounds: Object.fromEntries(['board','evalBar','liveLines'].map(id =>
       [id, document.getElementById(id)?.getBoundingClientRect().toJSON()]))
-  })`).catch(e => e.message);
+  })`).catch((e) => e.message);
   console.error('Browser state at failure', state, errors);
   throw error;
 } finally {
@@ -1706,5 +1741,164 @@ async function testStudies() {
     catch{return Library.read('training')['My lines'].correct===1 && Library.read('current').time==='72+1.5';}
     finally{Storage.prototype.setItem=original;}
   })()`,
+  );
+}
+
+async function testNewTools() {
+  await size(1280, 850);
+  await clean();
+  await local();
+  await js('$("variantSetup").open=true');
+  await change('variant', 'chess960');
+  await change('startNumber', '0');
+  await change('timeControl', '180+2');
+  await click('startVariant');
+  await check(
+    'select Chess960 number zero',
+    'session.time==="180+2" && session.chess960 && session.startFen===Chess960.start(0) && $("variantSummary").textContent.includes("#0")',
+  );
+  await moves('e2', 'e4');
+  await click('liveToggle');
+  await liveLines();
+  await check(
+    'Stockfish searches Chess960 after a move',
+    'liveStockfish.position.fen===session.game.fen() && !liveStockfish.engine.failed',
+  );
+  await click('liveToggle');
+  await click('switchSides');
+  await check(
+    'replay the same layout as Black',
+    'session.color==="b" && session.startFen===Chess960.start(0) && !session.moves.length',
+  );
+  await change('opponentMode', 'computer');
+  await until('session.moves.length===1 && !engineBusy');
+  await check('Stockfish plays a legal Chess960 opening', 'session.chess960 && session.moves[0].color==="w"');
+  await change('opponentMode', 'local');
+  await fen('4k3/8/8/8/8/8/8/1R3K1R w HB - 0 1');
+  await moves('f1');
+  await check(
+    'castling targets and landing squares are explicit',
+    'document.querySelectorAll(".castle-rook").length===2 && $("castles").textContent.includes("King g1")',
+  );
+  await moves('h1');
+  await check(
+    'castling with a rook click',
+    'session.game.get("g1").type==="k" && session.game.get("f1").type==="r"',
+  );
+  await click('undo');
+  await js('$("castles").lastChild.click()');
+  await check('alternate castling button', 'session.moves[0].san==="O-O-O"');
+  await tab('review');
+  await click('analyzeGame');
+  await until('!!review.report');
+  await check(
+    'real Stockfish grades a Chess960 castling move',
+    'review.report.rows[0].loss!==null && !engine.failed',
+  );
+  await tab('progress');
+  await check('standard accuracy excludes Chess960', '!document.querySelector("#progressBody .trend")');
+  await change('progressVariant', 'chess960');
+  await check(
+    'Chess960 review contributes to its own accuracy',
+    'document.querySelector("#progressBody .trend")',
+  );
+  await tab('play');
+  await size(320, 730);
+  await click('editPosition');
+  await click('clearEditor');
+  await change('editVariant', 'standard');
+  await click('editAnalyze');
+  await check(
+    'reject an incomplete position without closing the editor',
+    '$("editor").open && $("editFeedback").textContent.includes("kings")',
+  );
+  for (const [tool, square] of [
+    ['K', 'e1'],
+    ['k', 'e8'],
+    ['R', 'a1'],
+  ]) {
+    await js(
+      `document.querySelector('#palette [data-tool="${tool}"]').click();document.querySelector('#editBoard [data-square="${square}"]').click()`,
+    );
+  }
+  await js('window.editorBefore=$("editBoard").firstChild.dataset.square');
+  await click('flipEditor');
+  await shot('editor');
+  await check(
+    'position editor fits a phone and keeps the arrangement when flipped',
+    '$("editor").scrollWidth<=$("editor").clientWidth && $("editBoard").firstChild.dataset.square===(editorBefore==="h1"?"a8":"h1") && $("editFen").value==="4k3/8/8/8/8/8/8/R3K3 w - - 0 1"',
+  );
+  await click('editAnalyze');
+  await liveLines();
+  await check(
+    'analyze a custom board separately from Play',
+    'tab==="review" && !review.source.chess960 && session.chess960 && review.game.get("a1").type==="r" && !$("lookupEndgame").hidden',
+  );
+  await click('liveToggle');
+  await js(`window.tableRequests=0;window.origFetch=fetch;window.fetch=async url=>{
+    if(!url.startsWith('https://tablebase.lichess.ovh/standard?fen='))return origFetch(url);
+    tableRequests++;
+    if(tableRequests===1)return new Response('',{status:429});
+    const moves=review.game.moves({verbose:true}).map((m,i)=>({uci:Rules.uci(m),category:['loss','draw','win'][i%3]}));
+    return Response.json({category:'win',dtz:7,moves});
+  };void 0`);
+  await click('lookupEndgame');
+  await until('$("tablebase").textContent.includes("busy")');
+  await click('lookupEndgame');
+  await until('$("tablebase").querySelector("button")');
+  await check(
+    'online tablebase is opt-in, retryable and from the mover’s perspective',
+    'tableRequests===2 && $("tablebase").textContent.includes("White to move · Win") && $("tablebase").querySelector("span").textContent==="Win"',
+  );
+  await js('$("tablebase").querySelector("button").click(); window.fetch=origFetch; void 0');
+  await check(
+    'tablebase move updates Review and clears the previous lookup',
+    'review.game.history().length===1 && $("tablebase").hidden && session.moves.length===1',
+  );
+  await click('editPosition');
+  await click('editSearch');
+  await check(
+    'search with an edited board',
+    'tab==="games" && $("gameFilters").open && $("positionFen").value===review.game.fen()',
+  );
+  await clean();
+  await js(`for(let i=0;i<3;i++){
+    const game=new GameSession({mode:"computer",color:"b",pgn:"1. e4 e5 2. Nf3 Nc6 0-1"});
+    Library.archive(game);
+  }`);
+  await tab('games');
+  await js('$("preparation").open=true');
+  await click('buildBook');
+  await until('!$("bookResults").hidden');
+  await change('bookPeriod', 'recent');
+  await js('$("preparation").scrollIntoView()');
+  await shot('preparation');
+  await check(
+    'personal opening history and phone layout',
+    '$("bookSide").value==="b" && $("bookMoves").textContent.includes("3 W") && $("bookMoves").textContent.includes("e4") && document.documentElement.scrollWidth<=innerWidth',
+  );
+  await js('$("bookMoves").querySelector("button").click()');
+  await check(
+    'recorded opening response',
+    'document.querySelector("#bookMoves .explore-move").textContent==="e5"',
+  );
+  await click('bookEngine');
+  await liveLines();
+  await check(
+    'study the explorer line with live Stockfish',
+    'tab==="review" && review.index===1 && review.game.get("e4").color==="w"',
+  );
+  await tab('games');
+  await click('bookPractice');
+  await until('session.moves.length===2 && !engineBusy');
+  await check(
+    'simulation uses the recorded reply',
+    'tab==="play" && session.preparation && session.color==="w" && session.moves[1].san==="e5" && !session.preparation.out',
+  );
+  await moves('d2', 'd4');
+  await until('session.moves.length===4 && !engineBusy');
+  await check(
+    'simulation uses Stockfish for an unseen line',
+    'session.preparation.out && session.moves[3].color==="b"',
   );
 }

@@ -61,7 +61,30 @@ try {
     }
     matches++;
   }
+  const directory = archive.index.chess960;
+  const variantKeys = Object.keys(directory || {});
+  if (variantKeys.length) {
+    const key = Number(variantKeys.find((k) => directory[k]));
+    const week = Math.floor(key / archive.index.stride);
+    const target = PositionSearch.key(Rules.position(directory[key], true));
+    const signal = new AbortController().signal;
+    let found = false;
+    for await (const row of archive.chess960Rows('', week, { position: target }, signal)) {
+      if (row[0] !== key) continue;
+      const game = archive.entry(row);
+      const { headers, words } = Rules.mainline(await game.readPgn());
+      assert.ok(game.chess960 && Rules.chess960(headers));
+      assert.equal(row[11], PositionSearch.moveTable(target).code(words[0]));
+      found = true;
+      break;
+    }
+    assert.ok(found, 'Chess960 starting board missing from the archive');
+    const keys = new Set();
+    for await (const row of archive.chess960Rows('', 0, {}, signal)) keys.add(String(row[0]));
+    assert.deepEqual(keys, new Set(variantKeys));
+  }
   console.log({
+    chess960: variantKeys.length,
     issues: archive.issues.length,
     games,
     indexed,

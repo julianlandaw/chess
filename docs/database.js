@@ -134,12 +134,14 @@ const GameDatabase = (() => {
     if (!['1-0', '0-1', '1/2-1/2'].includes(tags.get('Result'))) return;
     const name = title(tags) || 'Unknown players';
     const date = tags.get('Date') || tags.get('UTCDate');
-    const description = details(tags, speed);
+    const description = [Rules.chess960(tags) && 'Chess960', details(tags, speed)]
+      .filter(Boolean)
+      .join(' · ');
     const search = normalize([name, description, tags.get('Site'), tags.get('Opening')].join(' '));
     return {
       id,
       pgn,
-      chess960:Rules.chess960(tags),
+      chess960: Rules.chess960(tags),
       name,
       details: description,
       month: monthKey(date),
@@ -213,18 +215,19 @@ const GameDatabase = (() => {
     return response;
   }
 
-  // Stream the full export in newest-first order. Deliver small batches so a
-  // player can browse and filter long histories while the download continues.
-  function variantScore(pgn,fen) {
-    if(typeof pgn!=='string')return;
-    const tags=headers(pgn);
-    if(!tags.has('FEN')&&fen&&/^[a-zA-Z0-9 /-]+$/.test(fen))pgn='[FEN "'+fen+'"]\n'+pgn;
-    if(!tags.has('Variant'))pgn='[Variant "Chess960"]\n'+pgn;
+  function variantScore(pgn, fen) {
+    if (typeof pgn !== 'string') return;
+    const tags = headers(pgn);
+    if (!tags.has('FEN') && fen && /^[a-zA-Z0-9 /-]+$/.test(fen)) pgn = '[FEN "' + fen + '"]\n' + pgn;
+    if (!tags.has('Variant')) pgn = '[Variant "Chess960"]\n' + pgn;
     return pgn;
   }
-  async function lichess(player, signal, onBatch, until, activity = () => {}, chess960=false) {
+
+  // Stream the full export in newest-first order. Deliver small batches so a
+  // player can browse and filter long histories while the download continues.
+  async function lichess(player, signal, onBatch, until, activity = () => {}, chess960 = false) {
     const params = new URLSearchParams({
-      perfType: chess960?'chess960':'bullet,blitz,rapid,classical,ultraBullet,correspondence',
+      perfType: chess960 ? 'chess960' : 'bullet,blitz,rapid,classical,ultraBullet,correspondence',
       pgnInJson: 'true',
       opening: 'true',
     });
@@ -254,8 +257,13 @@ const GameDatabase = (() => {
           if (!line.trim()) continue;
           const row = JSON.parse(line);
           cursor = row.createdAt;
-          if (row.variant !== (chess960?'chess960':'standard') || !row.id || !/^[\w-]+$/.test(row.id)) continue;
-          const game = entry('lichess-' + row.id, chess960?variantScore(row.pgn,row.initialFen):row.pgn, row.speed);
+          if (row.variant !== (chess960 ? 'chess960' : 'standard') || !row.id || !/^[\w-]+$/.test(row.id))
+            continue;
+          const game = entry(
+            'lichess-' + row.id,
+            chess960 ? variantScore(row.pgn, row.initialFen) : row.pgn,
+            row.speed,
+          );
           if (!game) continue;
           if (Number.isFinite(cursor)) game.month = monthKey(new Date(cursor).toISOString().slice(0, 10));
           batch.push(game);
@@ -279,16 +287,22 @@ const GameDatabase = (() => {
     const dates = archives.map((url) => url.slice(-7)).filter((date) => monthPattern.test(date));
     return [...new Set(dates)].sort().reverse();
   }
-  async function chesscom(player, month, signal,chess960=false) {
+  async function chesscom(player, month, signal, chess960 = false) {
     if (!monthPattern.test(month)) throw Error('Choose an available month.');
     const response = await request(chessUrl(player) + month, signal);
     const { games } = await response.json();
     return games
-      .filter((g) => g.rules === (chess960?'chess960':'chess'))
+      .filter((g) => g.rules === (chess960 ? 'chess960' : 'chess'))
       .reverse()
       .map((g) => {
         const key = g.url?.match(/\/(live|daily)\/([\w-]+)\/?$/);
-        const game = key && entry('chesscom-' + key[1] + '-' + key[2], chess960?variantScore(g.pgn,g.initial_setup):g.pgn, g.time_class);
+        const game =
+          key &&
+          entry(
+            'chesscom-' + key[1] + '-' + key[2],
+            chess960 ? variantScore(g.pgn, g.initial_setup) : g.pgn,
+            g.time_class,
+          );
         // Daily games can start in a different month from their archive.
         if (game) game.month = month;
         return game;

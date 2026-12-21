@@ -180,7 +180,7 @@ function initStudy() {
     }
     const next = new GameSession({
       mode: 'computer',
-      chess960:tab==='review'?review.source.chess960:session.chess960,
+      chess960: tab === 'review' ? review.source.chess960 : session.chess960,
       startFen: $('playDialog').dataset.fen,
       color: $('playSide').value,
       level: Number($('playLevel').value),
@@ -374,7 +374,7 @@ function saveTrainingLine() {
     $('noteStatus').textContent = 'Include at least one move for the chosen side.';
     return;
   }
-  const id = fen + ' ' + line.join(' ');
+  const id = (review.source.chess960 ? '960-' : '') + fen + ' ' + line.join(' ');
   const list = Library.list('repertoire').filter((item) => item.id !== id);
   const title = Rules.color(side) + ' · ' + san.slice(-6).join(' ');
   list.unshift({
@@ -383,7 +383,7 @@ function saveTrainingLine() {
     fen,
     side,
     line,
-    chess960:review.source.chess960,
+    chess960: review.source.chess960,
     theme: 'My lines',
     objective: 'opening',
     answer: san.join(' '),
@@ -406,7 +406,7 @@ async function makePuzzle() {
     if (review.generation !== token) return;
     const best = result.lines[0];
     if (!best) throw Error('No move available.');
-    const id = 'study-' + Rules.positionKey(review.game);
+    const id = (source.chess960 ? '960-' : '') + 'study-' + Rules.positionKey(review.game);
     const theme = best.kind === 'mate' && best.value > 0 ? 'Find mate' : 'Find the strongest move';
     const drills = Library.list('drills').filter((d) => d.id !== id);
     drills.unshift({
@@ -416,7 +416,7 @@ async function makePuzzle() {
       theme: 'Game study',
       imported: true,
       manual: true,
-      chess960:source.chess960,
+      chess960: source.chess960,
       sourceId: source.id,
       objective: 'retry',
       prompt: Rules.color(review.game.turn()) + ' to move. ' + theme + '.',

@@ -9,11 +9,15 @@ node tests/browser.mjs
 
 The browser suite launches `google-chrome` by default. Set `CHROME_BIN` to another Chrome or Chromium executable when needed. To save screenshots, set `SHOT_DIR` to an existing directory. The runner uses a temporary browser profile, serves only static assets from `docs/` on a loopback port, and closes its browser and server on completion. It uses the bundled engine. The GitHub Actions workflow runs the same checks on pushes and pull requests.
 
-After a local TWIC export, run `node tests/twic-local.mjs` to check game IDs and length metadata across all weeks, sample a PGN from each indexed week and look up the position after 1.e4 e5 in the latest issue. The optional first argument selects another portable database. This check reads private data locally and is separate from CI.
+After a local TWIC export, run `node tests/twic-local.mjs` to check game IDs and length metadata across all weeks, sample a PGN from each indexed week, check the Chess960 directory when present and look up the position after 1.e4 e5 in the latest issue. The optional first argument selects another portable database. This check reads private data locally and is separate from CI.
 
 For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html). The headless smoke URL is [index.html?selftest=1](index.html?selftest=1). The body should have `data-selftest="passed"`.
 
 ## What to check
+
+- Chess960 tests cover all 960 starts, castling through check, king and rook swaps, stationary pieces, disappearing rights, annotations and separate progress. Chrome plays against the bundled engine, grades castling and searches a numbered starting layout in the TWIC fixture.
+- The editor tests place pieces at phone width, reject a missing king, flip the board and analyze a setup without changing Play. A simulated Lichess lookup checks rate limits, the mover’s perspective and clearing results after a move.
+- Opening tests cover distinct player colors, name variants, dates, frequency-weighted replies, filtered TWIC and personal games, live engine study and Stockfish taking over after a deviation. Review tests check turning points, accuracy by phase and engine confirmation of sacrifice candidates.
 
 - Rules tests exercise playable setups, complete solution lines, FEN and PGN round trips, game results, custom clocks and increments with simulated timestamps, scoring, alternate moves, scheduling and difficulty adjustment.
 - Study tests cover annotated PGN round trips, variations after the final move, board drawings, saved engine lines, custom play from a review position, report persistence and training a Black repertoire. The browser test opens a second tab and verifies safe closing, resumes and branches a saved game, imports over 40 scores, restores a backup and simulates conflicting games and storage failures.
@@ -33,6 +37,9 @@ For the in-page checks, serve `docs/` over HTTP and open [tests.html](tests.html
 | `index.html`, `style.css`, `enhancements.css`, `study.css` | Markup, board presentation, controls and responsive layout |
 | `app.js` | Screen transitions, live play, engine ownership and input routing |
 | `game.js`, `clock.js` | Game session, FEN and PGN, outcomes, timekeeping and takebacks |
+| `chess960.js`, `editor.js` | Numbered starts, variant rules, game setup and the position editor |
+| `openings.js`, `opening-worker.js`, `preparation.js` | Opening samples, tracked results, study and simulation |
+| `tablebase.js` | Optional Lichess lookup, legal move validation and outcomes |
 | `board.js` | Shared board, keyboard and pointer input, promotion, material |
 | `engine-controller.js`, `analysis.js`, `live-stockfish.js` | Worker jobs, live MultiPV updates, score interpretation and review grading |
 | `review.js`, `practice.js`, `puzzles.js` | Interactive review, guided practice and lessons |

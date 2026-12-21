@@ -30,6 +30,7 @@ class Practice {
     };
   }
   choose(mode) {
+    this.personalVariant = undefined;
     this.mode = mode;
     this.load(0, true);
   }
@@ -55,7 +56,9 @@ class Practice {
       tactics: QK_PUZZLES,
       openings: Openings,
       endgames: Endgames,
-      personal: drills.filter((d) => !d.imported),
+      personal: drills.filter(
+        (d) => !d.imported && (this.personalVariant === undefined || !!d.chess960 === this.personalVariant),
+      ),
       studies: drills.filter((d) => d.imported),
       repertoire: Library.list('repertoire'),
     };
@@ -197,7 +200,8 @@ class Practice {
     const mate = this.game.in_checkmate();
     if (!this.attempted) {
       const data = Library.read('training', {});
-      const topic = (item.chess960?'Chess960 · ':'')+(item.objective === 'retry' ? item.title : item.theme);
+      const topic =
+        (item.chess960 ? 'Chess960 · ' : '') + (item.objective === 'retry' ? item.title : item.theme);
       const record = (data[topic] ??= { tries: 0, correct: 0 });
       record.tries++;
       if ((accepted || mate) && !this.hints && !this.endgame) record.correct++;

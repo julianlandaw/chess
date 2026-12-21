@@ -141,7 +141,7 @@ class BoardView {
     for (const [name, cell] of this.cells) {
       const target = moves.find((m) => m.to === name);
       cell.classList.toggle('castle-rook', !!target?.kingTo);
-      if(target?.kingTo)cell.title='Castle '+target.san+' · King to '+target.kingTo;
+      if (target?.kingTo) cell.title = 'Castle ' + target.san + ' · King to ' + target.kingTo;
       else cell.removeAttribute('title');
       cell.classList.toggle('selected', name === this.selected);
       cell.setAttribute('aria-pressed', String(name === this.selected));
@@ -156,7 +156,10 @@ class BoardView {
     const check = game.in_check();
     for (const [name, cell] of this.cells) {
       const p = game.get(name);
-      cell.classList.toggle('last', name === last?.from || name === last?.to || name===last?.kingTo || name===last?.rookTo);
+      cell.classList.toggle(
+        'last',
+        name === last?.from || name === last?.to || name === last?.kingTo || name === last?.rookTo,
+      );
       cell.classList.toggle('hint-source', name === hint?.from);
       cell.classList.toggle('hint-target', name === hint?.to);
       cell.classList.toggle('check', check && p?.color === game.turn() && p.type === 'k');
@@ -183,7 +186,7 @@ class BoardView {
     }
     if (last && animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const from = this.cells.get(last.from),
-        to = this.cells.get(last.kingTo||last.to);
+        to = this.cells.get(last.kingTo || last.to);
       to.querySelector('.piece')?.animate(
         [
           {
