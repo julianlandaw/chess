@@ -729,4 +729,6 @@ async function startApp() {
   switchTab(['puzzles', 'review', 'games', 'progress'].includes(requested) ? requested : 'play');
   document.body.dataset.ready = 'true';
 }
-startApp();
+// The load event can fire while IndexedDB is still opening. Consumers that
+// need an interactive board must wait for that work and the first render.
+const appReady = startApp();

@@ -762,6 +762,13 @@ button.move:hover {
     padding: 16px;
   }
 }
+@media (max-width: 520px) {
+  /* Reserve room for the clock, controls and three analysis rows on short phones. */
+  body[data-tab='play']:has(#liveToggle[aria-checked='true']) #board-shell {
+    align-self: center;
+    width: min(100%, max(300px, 100svh - 365px));
+  }
+}
 @media (max-width: 360px) {
   body[data-tab='play'] .board-actions .text-button {
     padding-inline: 5px;

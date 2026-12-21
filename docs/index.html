@@ -104,6 +104,13 @@
             <span id="liveDepth"></span>
           </div>
           <div id="livePanel" hidden>
+            <div id="livePreview" hidden>
+              <div class="eval-bar" role="img" hidden><div></div></div>
+              <div id="liveBoard"></div>
+              <span id="liveSource"></span>
+            </div>
+            <div id="liveLines" role="group" aria-label="Recommended moves and variations"></div>
+            <p id="liveStatus" role="status"></p>
             <details class="study-tools" id="engineSettings">
               <summary>Engine settings</summary>
               <div class="study-grid">
@@ -125,13 +132,6 @@
               </div>
               <small>Zero means unlimited. The first limit reached stops the search.</small>
             </details>
-            <div id="livePreview" hidden>
-              <div class="eval-bar" role="img" hidden><div></div></div>
-              <div id="liveBoard"></div>
-              <span id="liveSource"></span>
-            </div>
-            <div id="liveLines" role="group" aria-label="Recommended moves and variations"></div>
-            <p id="liveStatus" role="status"></p>
           </div>
         </section>
         <section class="tab-panel" id="play-panel">

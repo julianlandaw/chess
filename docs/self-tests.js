@@ -35,6 +35,7 @@ function runSelfTests() {
     g.play(Rules.move('f7f1'));
     return Rules.parse(g.pgn).game.fen() === g.game.fen() && g.end.result === '0-1';
   });
+  check('App startup completed', () => document.body.dataset.ready === 'true');
   check('Required controls exist', () =>
     [
       'board',
@@ -55,6 +56,7 @@ function runSelfTests() {
   return results;
 }
 window.QuietKnight = {
+  ready: appReady,
   get game() {
     return session.game;
   },
@@ -64,7 +66,9 @@ window.QuietKnight = {
   fitBoardToWindow,
 };
 if (new URLSearchParams(location.search).has('selftest')) {
-  const failures = runSelfTests().filter((result) => !result.pass);
-  document.body.dataset.selftest = failures.length ? 'failed' : 'passed';
-  document.body.dataset.selftestFailures = failures.map((r) => r.name).join('|');
+  appReady.then(() => {
+    const failures = runSelfTests().filter((result) => !result.pass);
+    document.body.dataset.selftest = failures.length ? 'failed' : 'passed';
+    document.body.dataset.selftestFailures = failures.map((r) => r.name).join('|');
+  });
 }

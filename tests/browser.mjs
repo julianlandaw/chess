@@ -9,7 +9,6 @@ const dir = fs.mkdtempSync(path.join(tmpdir(), 'quiet-knight-tests-'));
 const errors = [];
 const check = async (name, expr) => {
   const ok = await js(expr);
-  if (!ok) console.error(errors, await js('[session.game.fen(),tab,$("engine-status").textContent]'));
   assert.ok(ok, name + ' (' + expr + ')');
   console.log('PASS', name);
 };
@@ -103,18 +102,16 @@ async function until(test, ms = 15000) {
     } catch {}
     await delay(50);
   }
-  console.error(
-    errors,
-    await js(
-      '[document.body.dataset.ready,document.getElementById("liveStatus")?.textContent,document.getElementById("liveDepth")?.textContent]',
-    ),
-  );
   throw Error('wait failed ' + test);
 }
 async function load(page = 'index.html?selftest=1') {
   await send('Page.navigate', { url: base + page });
   await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + page));
-  if (page.startsWith('index.html')) await until('document.body.dataset.ready==="true"');
+  if (page.startsWith('index.html')) {
+    // Surface startup exceptions directly instead of polling a flag that will never change.
+    await js('QuietKnight.ready');
+    assert.equal(await js('document.body.dataset.ready'), 'true', 'App startup for ' + page);
+  }
 }
 async function tab(name) {
   await js('document.querySelector(\'.tab-button[data-tab="' + name + '"]\').click()');
@@ -192,16 +189,20 @@ async function testLivePlay() {
     '!liveStockfish.engine && $("evalBar").hidden && session.clock.since!==null && session.moves.length===1',
   );
   await click('flip');
-  await size(320, 730);
-  await click('liveToggle');
-  await liveLines();
-  await check(
-    'a phone shows the flipped board, evaluation bar and all three Play lines together',
-    `getComputedStyle($("evalBar")).alignItems==="flex-start" &&
-     $("evalBar").getBoundingClientRect().right <= $("board").getBoundingClientRect().left &&
-     $("board").getBoundingClientRect().top >= 0 && $("liveLines").getBoundingClientRect().bottom <= innerHeight &&
-     document.documentElement.scrollWidth<=innerWidth`,
-  );
+  for (const width of [390, 320]) {
+    await size(width, 730);
+    await js('window.scrollTo(0,0)');
+    await click('liveToggle');
+    await liveLines();
+    await check(
+      'flipped board, evaluation bar and three Play lines fit together at ' + width + 'px',
+      `getComputedStyle($("evalBar")).alignItems==="flex-start" &&
+       $("evalBar").getBoundingClientRect().right <= $("board").getBoundingClientRect().left &&
+       $("board").getBoundingClientRect().top >= 0 && $("liveLines").getBoundingClientRect().bottom <= innerHeight &&
+       document.documentElement.scrollWidth<=innerWidth`,
+    );
+    if (width === 390) await click('liveToggle');
+  }
   await shot('live-play-phone');
   await click('flip');
   await tab('progress');
@@ -1421,6 +1422,20 @@ try {
   }
   await testStudies();
   assert.deepEqual(errors, []);
+} catch (error) {
+  // The runner may use a different font, scrollbar width or startup timing.
+  const state = await js(`({
+    page: location.pathname + location.search,
+    tab: document.body?.dataset.tab,
+    ready: document.body?.dataset.ready,
+    selftest: document.body?.dataset.selftestFailures,
+    engine: document.getElementById('engine-status')?.textContent,
+    viewport: [innerWidth, innerHeight], scrollWidth: document.documentElement.scrollWidth,
+    bounds: Object.fromEntries(['board','evalBar','liveLines'].map(id =>
+      [id, document.getElementById(id)?.getBoundingClientRect().toJSON()]))
+  })`).catch(e => e.message);
+  console.error('Browser state at failure', state, errors);
+  throw error;
 } finally {
   // Let Chrome finish writing its profile. The launcher can exit before its
   // helpers close the debugging pipes, especially on the hosted Linux runner.
